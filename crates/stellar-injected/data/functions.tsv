@@ -1,0 +1,74 @@
+# functions.tsv : the game functions the DLL uses (hook points, functions whose code names a global,
+# methods that identify script classes). Was lua/stellar/functions.lua. name <tab> what it is for
+CGameState::HandleTurnTick	one tick (10 per game day): the turn tick hook (stellar.game)
+CGameApplication::Update	opens the game state for a frame: names g_AllowGlobalGameStateAccess, g_AllowGetPlayer, g_CurrentGameState
+CInGameIdler::CheckTick	opens the game state for the tick: confirms g_AllowGlobalGameStateAccess
+CStaticLexer::AccessStaticLexer	returns the lexer (token names): names its instance (stellar.script.catalog)
+CScriptListsRegistryHelper<CAgreementListBuilder>::CScriptListsRegistryHelper<CAgreementListBuilder>	registers the agreement iterators: names CTriggerDatabase::_pTriggerDatabase and CEffectDatabase::_pEffectDatabase
+CScriptedTrigger::ActualEvaluate	a scripted trigger (the vtable of CScriptedTrigger)
+CSharedScriptedTrigger::ActualEvaluate	a shared scripted trigger (a CScriptedTrigger)
+CContextTrigger::ReadMember	a scope change in a trigger (CContextTrigger)
+CTriggerMTTHModifier::ReadMember	a weight / MTTH modifier block (CTriggerMTTHModifier)
+CAndTrigger::ReadMember	a block of triggers (limit, trigger, potential, ...)
+CScriptedEffect::Read	a scripted effect (CScriptedEffect)
+CContextEffect::ReadMember	a scope change in an effect (CContextEffect)
+CRandomListEffect::CEntryEffect::ReadMember	an entry of random_list
+CEffect::ReadMember	a block of effects (immediate, option, ...)
+CTextLexer::GetTok	the next token of a script text: the lexer hook
+CMemoryFile::CMemoryFile	names the vtable of CMemoryFile: a lexer's file whose text is in memory
+CToken::SetCharInString	writes a byte of a token's text, growing it: the lexer in replace mode
+SPushLoadScreenState::SPushLoadScreenState	a loading stage begins: its share of the progress bar and the C++ file and line
+SPushLoadScreenState::~SPushLoadScreenState	a loading stage ends
+RenderLoadScreen	draws the load screen at a progress (0 to 100)
+CGameApplication::LoadingScreenCallback	a step of a phase of the startup load (current of total, the phase's start and span of the bar)
+CLexer::CLexer	the first overload, CLexer(const CString& path, EFileType, ELexerFileType): reads a file into memory to lex it
+CMemoryFile::~CMemoryFile	a file in memory goes away: for a file a lexer read, the end of its parse (the lexer's destructor is often inlined)
+VFSGetEnumeratedFiles	the files of a folder (game and mods), from the lists VFSPreEnumerateFiles made
+VFSPreEnumerateFiles	starts listing a folder in a task
+CStaticLexer::AddDynamicToken	adds a token to the static lexer's table: the table is taken over (src/dll/database_workers.cpp)
+CStaticLexer::RebuildLookup	rebuilds the id -> name lookup in place: replaced by an update that never moves or empties it
+CModifier::GetTypeFromToken	a modifier type from its token (a linear scan): replaced by the index
+CModifier::TryAddDynamicModifier	adds a generated modifier type (after a linear scan): the scan is replaced
+CPdxModifier<enum ModifierType,enum ModifierCategory,CModifier,CDefaultPdxModifierValueReader>::TryReadMember	reads a modifier key from script (after a linear scan): the scan is replaced
+NModifierNode::CModifierNodeBase<CModifier,enum EModifierNodeCategory>::Invalidate	invalidates a node and its children: names the node manager's instance
+NModifierNode::CModifierNodeBase<CModifier,enum EModifierNodeCategory>::Update	recomputes a node if it is invalid (a full rebuild)
+NModifierNode::CModifierNodeManager<CModifier,enum EModifierNodeCategory>::MarkNodeAsInvalid	a node id into the invalid set of its category
+NModifierNode::CModifierNodeManager<CModifier,enum EModifierNodeCategory>::Update	recomputes the invalid nodes, category by category
+NNullObjAndDatabaseInitUtil::SetupDatabases	initializes the game databases: their table is in its code
+CGlobalDeferredDatabaseObjectResolver::Register_Internal	adds a reference to another database's object to the global list resolved later
+CTriggerDatabase::AddTrigger	adds a trigger to the trigger database's set of every trigger
+CTrigger::~CTrigger	takes a trigger out of the trigger database's set
+CTriggerSwitchBase<CSwitchEffectBase<0>,CPdxScopedPtrImpl<CEffect,0> >::ReadCondition	a switch effect's condition: turns off adding triggers to the trigger database while it reads it
+CTriggerSwitchBase<CSwitchTriggerBase<0>,CAndTrigger>::ReadCondition	a switch trigger's condition: turns off adding triggers to the trigger database while it reads it
+CEffect::CEffect	adds an effect to the effect database's set of every effect
+CEffect::~CEffect	takes an effect out of the effect database's set
+CScriptableLookupValue::CScriptableLookupValue	a lookup value: the first overload calls the one that adds it to a set
+CScriptableLookupValue::~CScriptableLookupValue	takes a lookup value out of its set
+CPdxIntegerFlags::CreateFlagIndex	gives a script flag name its id (adds it to _AllFlags and _AllFlagsReverse)
+CPdxIntegerFlags::GetFlagIndex	a script flag's id from its name
+CPdxIntegerFlags::GetFlagString	a script flag's name from its id
+CPostInitModifierDatabase::CreatePostInitModifier	adds a modifier read from script to the list finished after the databases
+CModifier::~CModifier	takes a modifier out of the post-init modifier list
+CEventManager::GetNameSpace	an event namespace by name, made if missing
+CHashTable<CString,CNameSpace,ClassicHashKeyTraits<CString,CNameSpace> >::Find	finds an event namespace (read while GetNameSpace adds)
+CPdxArray<CPdxModifierDefinition<enum ModifierType,enum ModifierCategory>,int>::Reserve	makes room in the modifier definitions: reserved once, they never move while read
+CGlobalScriptedVariablesDatabase::InitializeWithDirectory	a milestone of the load: the scripted variables
+CModifier::InitDefinitions	a milestone of the load: the modifier definitions
+CGameApplication::InitGame	the game's databases and what follows them: Lua runs its start during the graphics phase
+CInlineScriptDatabase::CreateInstance	makes the inline scripts' database and reads common/inline_scripts
+CModifier::InitDefinitionIcons	a milestone of the load: the end of SetupDatabases
+CGameRules::InitInstance	a milestone of the load: the game rules
+CAchievementsManager::InitFromFile	a milestone of the load: the achievements
+CApplication::CalculateGameFilesChecksum	a milestone of the load: the checksum of the game files
+CStaticModifierDatabase::Init	a milestone of the load: the static modifiers
+CTriggerDatabase::PostInit	a milestone of the load: the triggers after the databases
+CTriggerDatabase::PostValidate	a milestone of the load: the triggers validated
+CEffectDatabase::PostInit	a milestone of the load: the effects after the databases
+CEffectDatabase::PostValidate	a milestone of the load: the effects validated
+CEventManager::InitEventConnectivityMaps	a milestone of the load: the event connectivity
+CModifier::LogDefinitions	a milestone of the load: the modifiers logged (on a thread of its own, stellar.run_async)
+CEconomicCategory::LogUnusedGeneratedAddModifiers	the first call after LogDefinitions in InitGame: where LogDefinitions, run beside, is waited for
+CGameApplication::PrintScriptingDocumentation	a milestone of the load: the script documentation written
+CPortraitSpriteType::InitializeScriptedLogic	a milestone of the load: the portraits
+CFrontEndIdler::CFrontEndIdler	a milestone of the load: the main menu
+DestroyLoadScreen	a milestone of the load: the load screen goes away
