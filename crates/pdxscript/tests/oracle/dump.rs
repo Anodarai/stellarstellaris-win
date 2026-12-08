@@ -407,6 +407,7 @@ pub fn math(expr: &[u8], version: Option<&str>, location: &[u8]) -> Vec<u8> {
         Err(why) => return format!("none {why}").into_bytes(),
     };
     let r = math::evaluate(expr, &profile, &variables, location);
+    #[allow(clippy::type_complexity)]
     let (text, raw, id, crash): (Option<&[u8]>, Option<i64>, Option<u32>, Option<&str>) =
         match &r.outcome {
             math::Outcome::Value { text, raw } => (Some(text), Some(*raw), Some(13), None),
