@@ -149,6 +149,8 @@ fn fround(x: f64) -> f64 {
 /// a literal: strtod, to single precision, times the scale and plus 0.5 in single precision,
 /// floored when the number is negative, truncated to an integer of `bits` bits (the most negative
 /// one when it does not fit: cvttss2si's "integer indefinite")
+// (`!(f >= 0.0)`: a NaN is floored too)
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
 fn literal_value(text: &[u8], profile: &Profile) -> i64 {
     let f = fround(strtod(text));
     let mut x = fround(fround(f * profile.scale() as f64) + 0.5);

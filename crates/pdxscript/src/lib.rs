@@ -7,17 +7,21 @@
 //! | [`lexer`] | `pdxlexer.lua` | the game's tokenizer, per version |
 //! | [`reader`] | `pdxreader.lua` | the game's statement reader, per version |
 //! | [`math`] | `pdxmath.lua` | the game's inline math, per version |
+//! | [`ast`] | `pdxast.lua` | the lossless, typed syntax tree with diagnostics |
+//! | [`versions`] | `pdxversions.lua` | which game versions know a script's keywords |
 //!
 //! Text is bytes throughout: nothing assumes UTF-8.
 
 use std::borrow::Cow;
 
+pub mod ast;
 pub mod lexer;
 pub mod math;
 pub mod parse;
 pub mod reader;
 pub mod tree;
 mod version;
+pub mod versions;
 pub mod write;
 
 pub use parse::{parse, ParseError, Warning};
