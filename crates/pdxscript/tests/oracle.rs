@@ -6,7 +6,9 @@
 //!   tests are skipped without it)
 //! * `STELLARIS_DIR`: the game's folder: every .txt, .gui, .gfx and .asset file in it
 //! * `PDXSCRIPT_SAVES`: a folder of saves (searched recursively for .sav; a save's `gamestate` and
-//!   `meta` are compared); `PDXSCRIPT_SAVE_LIMIT`: the largest N of them (default 3)
+//!   `meta` are compared): the largest save of each folder, the largest `PDXSCRIPT_SAVE_LIMIT`
+//!   (default 3) of those, and the smallest save. Texts under 40 MB also go through the lexer, the
+//!   reader and the ast. A late-game gamestate needs several GB in the Lua library.
 //! * `PDXSCRIPT_FUZZ`: random texts per fuzz test (default 20000)
 
 #[path = "oracle/dump.rs"]
@@ -460,19 +462,25 @@ fn saves() {
         std::env::var("PDXSCRIPT_SAVE_LIMIT").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
     let mut files = Vec::new();
     files_under(&dir, &["sav"], &mut files);
-    // the largest first
-    files.sort_by_key(|p| std::cmp::Reverse(std::fs::metadata(p).map_or(0, |m| m.len())));
+    // one save per campaign folder (its largest), the largest first; then the smallest save of all
+    let size = |p: &PathBuf| std::fs::metadata(p).map_or(0, |m| m.len());
+    files.sort_by_key(|p| std::cmp::Reverse(size(p)));
+    let smallest = files.last().cloned();
+    let mut seen = std::collections::HashSet::new();
+    files.retain(|p| seen.insert(p.parent().map(Path::to_path_buf)));
     files.truncate(limit);
+    files.extend(smallest.filter(|p| !files.contains(p)));
     let mut failures = Failures::default();
     let mut counts = Counts::default();
     let started = Instant::now();
     for path in &files {
+        println!("{}", path.strip_prefix(&dir).unwrap_or(path).display());
         let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
         for member in ["meta", "gamestate"] {
             let mut text = Vec::new();
             zip.by_name(member).unwrap().read_to_end(&mut text).unwrap();
             // the other layers too on the smaller texts
-            let all = text.len() < 20_000_000;
+            let all = text.len() < 40_000_000;
             compare(&o, &text, member, all, &mut failures, &mut counts);
             // what the crate writes parses to a tree that writes the same
             let written = pdxscript::parse(&text[..], member).map(|d| d.write()).unwrap_or_default();
