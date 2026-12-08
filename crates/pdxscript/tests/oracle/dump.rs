@@ -366,7 +366,7 @@ pub fn ast(text: &[u8], version: Option<&str>, name: &str, with_lookup: bool) ->
     }
     write!(out, "\nprint {}\ntree\n", b(a.print() == text)).unwrap();
     let tree = a.tree();
-    tree_block(&mut out, tree.root(), false);
+    tree_block(&mut out, tree.root(), true);
     let r = versions::requirements(&a);
     write!(out, "\nused {}\nbest {}", r.used, r.best.join(",")).unwrap();
     for c in &r.coverage {

@@ -86,7 +86,7 @@ fn best<T>(runs: usize, mut f: impl FnMut() -> T) -> (f64, T) {
     let mut out = None;
     for _ in 0..runs {
         // free the last run's result before the clock starts
-        out = None;
+        drop(out.take());
         let started = Instant::now();
         let r = f();
         time = time.min(started.elapsed().as_secs_f64());

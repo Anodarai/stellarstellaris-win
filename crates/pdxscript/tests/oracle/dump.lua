@@ -73,6 +73,7 @@ local function tree_block(put, block, lines)
             tok(e.key)
             if not e.value then
                 put(" u0:")
+                if lines then put("@0") end
             elseif e.value.text then
                 tok(e.value)
             else
@@ -268,7 +269,7 @@ function M.ast(text, version, name, with_lookup)
     diagnostics(put, ast.diagnostics)
     put("\nprint " .. b(pdxast.print(ast) == text))
     put("\ntree\n")
-    tree_block(put, pdxast.tree(ast), false)
+    tree_block(put, pdxast.tree(ast), true)
     local r = pdxversions.requirements(ast)
     put("\nused " .. r.used .. "\nbest " .. concat(r.best, ","))
     for _, c in ipairs(r.coverage) do put("\ncov " .. c.version .. " " .. c.known .. " " .. num(c.share)) end

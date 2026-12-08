@@ -593,43 +593,45 @@ impl Arena {
 // ---------------------------------------------------------------------------------------------
 // building
 
-/// A token to build with: bytes, quoted or not.
+/// A token to build with: bytes, quoted or not, and its line (a [`Token`] keeps its own).
 #[derive(Clone, Copy)]
 pub struct Text<'a> {
     pub bytes: &'a [u8],
     pub quoted: bool,
+    pub line: u32,
 }
 
 /// A quoted string (the text as it is written between the quotes: escape it yourself).
 pub fn quoted<T: AsRef<[u8]> + ?Sized>(text: &T) -> Text<'_> {
-    Text { bytes: text.as_ref(), quoted: true }
+    Text { bytes: text.as_ref(), quoted: true, line: 0 }
 }
 
 impl<'a> From<&'a str> for Text<'a> {
     fn from(s: &'a str) -> Self {
-        Text { bytes: s.as_bytes(), quoted: false }
+        Text { bytes: s.as_bytes(), quoted: false, line: 0 }
     }
 }
 
 impl<'a> From<&'a [u8]> for Text<'a> {
     fn from(s: &'a [u8]) -> Self {
-        Text { bytes: s, quoted: false }
+        Text { bytes: s, quoted: false, line: 0 }
     }
 }
 
 impl<'a> From<&'a String> for Text<'a> {
     fn from(s: &'a String) -> Self {
-        Text { bytes: s.as_bytes(), quoted: false }
+        Text { bytes: s.as_bytes(), quoted: false, line: 0 }
     }
 }
 
 impl<'a> From<Token<'a>> for Text<'a> {
     fn from(t: Token<'a>) -> Self {
-        Text { bytes: t.text, quoted: t.quoted }
+        Text { bytes: t.text, quoted: t.quoted, line: t.line }
     }
 }
 
-/// Makes a [`Document`] entry by entry, in order. Lines are 0 except in copied entries.
+/// Makes a [`Document`] entry by entry, in order. A token's line is that of the [`Text`] it is made
+/// of (0 for a string); the lines of braces are what [`Builder::set_line`] says (0: none).
 ///
 /// ```
 /// use pdxscript::{quoted, Builder, Op};
@@ -644,6 +646,7 @@ pub struct Builder {
     text: Vec<u8>,
     arena: Arena,
     name: String,
+    line: u32,
 }
 
 impl Default for Builder {
@@ -654,13 +657,19 @@ impl Default for Builder {
 
 impl Builder {
     pub fn new() -> Builder {
-        Builder { text: Vec::new(), arena: Arena::new(16), name: String::new() }
+        Builder { text: Vec::new(), arena: Arena::new(16), name: String::new(), line: 0 }
     }
 
     pub fn with_name(name: &str) -> Builder {
         let mut b = Builder::new();
         b.name = name.to_string();
         b
+    }
+
+    /// The line of the braces (`{`, `}`, `[[`, `]`) opened and closed from now on.
+    pub fn set_line(&mut self, line: u32) -> &mut Self {
+        self.line = line;
+        self
     }
 
     fn span(&mut self, bytes: &[u8]) -> Span {
@@ -670,8 +679,8 @@ impl Builder {
         Span { start, len: bytes.len() as u32 }
     }
 
-    fn token_entry(&mut self, text: Text<'_>, line: u32) -> RawEntry {
-        let mut e = RawEntry::new(TOKEN, line);
+    fn token_entry(&mut self, text: Text<'_>) -> RawEntry {
+        let mut e = RawEntry::new(TOKEN, text.line);
         e.a = self.span(text.bytes);
         if text.quoted {
             e.flags |= VALUE_QUOTED;
@@ -679,8 +688,8 @@ impl Builder {
         e
     }
 
-    fn statement_entry(&mut self, key: Text<'_>, op: Op, line: u32) -> RawEntry {
-        let mut e = RawEntry::new(STATEMENT, line);
+    fn statement_entry(&mut self, key: Text<'_>, op: Op) -> RawEntry {
+        let mut e = RawEntry::new(STATEMENT, key.line);
         e.key = self.span(key.bytes);
         e.op = op as u8;
         if key.quoted {
@@ -691,7 +700,7 @@ impl Builder {
 
     /// A bare value (in a list).
     pub fn value<'t>(&mut self, text: impl Into<Text<'t>>) -> &mut Self {
-        let e = self.token_entry(text.into(), 0);
+        let e = self.token_entry(text.into());
         self.arena.push(e);
         self
     }
@@ -709,8 +718,9 @@ impl Builder {
         value: impl Into<Text<'v>>,
     ) -> &mut Self {
         let value = value.into();
-        let mut e = self.statement_entry(key.into(), op, 0);
+        let mut e = self.statement_entry(key.into(), op);
         e.a = self.span(value.bytes);
+        e.value_line = value.line;
         if value.quoted {
             e.flags |= VALUE_QUOTED;
         }
@@ -719,35 +729,35 @@ impl Builder {
     }
 
     /// Opens `key op [tag] {`; end it with [`Builder::close`].
-    pub fn open_statement<'k>(&mut self, key: impl Into<Text<'k>>, op: Op, tag: Option<&str>) -> &mut Self {
-        let mut e = self.statement_entry(key.into(), op, 0);
+    pub fn open_statement<'k>(&mut self, key: impl Into<Text<'k>>, op: Op, tag: Option<&[u8]>) -> &mut Self {
+        let mut e = self.statement_entry(key.into(), op);
         e.flags |= VALUE_BLOCK;
-        let tag = tag.map(|t| self.span(t.as_bytes())).unwrap_or_default();
-        self.arena.open(e, 0, tag);
+        let tag = tag.map(|t| self.span(t)).unwrap_or_default();
+        self.arena.open(e, self.line, tag);
         self
     }
 
     /// Opens a block in a list: `[tag] {`.
-    pub fn open_block(&mut self, tag: Option<&str>) -> &mut Self {
-        let tag = tag.map(|t| self.span(t.as_bytes())).unwrap_or_default();
-        self.arena.open(RawEntry::new(BLOCK, 0), 0, tag);
+    pub fn open_block(&mut self, tag: Option<&[u8]>) -> &mut Self {
+        let tag = tag.map(|t| self.span(t)).unwrap_or_default();
+        self.arena.open(RawEntry::new(BLOCK, self.line), self.line, tag);
         self
     }
 
     /// Opens `[[param]` (or `[[!param]`).
-    pub fn open_condition(&mut self, param: &str, negated: bool) -> &mut Self {
-        let mut e = RawEntry::new(CONDITION, 0);
-        e.key = self.span(param.as_bytes());
+    pub fn open_condition(&mut self, param: impl AsRef<[u8]>, negated: bool) -> &mut Self {
+        let mut e = RawEntry::new(CONDITION, self.line);
+        e.key = self.span(param.as_ref());
         if negated {
             e.flags |= NEGATED;
         }
-        self.arena.open(e, 0, Span::default());
+        self.arena.open(e, self.line, Span::default());
         self
     }
 
     /// Closes the innermost open block.
     pub fn close(&mut self) -> &mut Self {
-        self.arena.close(0);
+        self.arena.close(self.line);
         self
     }
 
@@ -755,21 +765,15 @@ impl Builder {
     pub fn copy(&mut self, entry: Entry<'_>) -> &mut Self {
         match entry {
             Entry::Token(t) => {
-                let e = self.token_entry(t.into(), t.line);
+                let e = self.token_entry(t.into());
                 self.arena.push(e);
             }
             Entry::Statement(s) => match s.value {
                 Value::Token(t) => {
-                    let mut e = self.statement_entry(s.key.into(), s.op, s.line);
-                    e.a = self.span(t.text);
-                    e.value_line = t.line;
-                    if t.quoted {
-                        e.flags |= VALUE_QUOTED;
-                    }
-                    self.arena.push(e);
+                    self.statement(s.key, s.op, t);
                 }
                 Value::Block(b) => {
-                    let mut e = self.statement_entry(s.key.into(), s.op, s.line);
+                    let mut e = self.statement_entry(s.key.into(), s.op);
                     e.flags |= VALUE_BLOCK;
                     self.copy_open(e, b);
                 }

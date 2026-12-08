@@ -26,7 +26,7 @@
 use crate::lexer::Lookup;
 use crate::parse::is_colour;
 use crate::reader::{self, Reading};
-use crate::tree::{quoted, Builder, Document, Op, Text};
+use crate::tree::{Builder, Document, Op, Text};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TokenKind {
@@ -1141,9 +1141,9 @@ impl<'a> Ast<'a> {
         }
     }
 
-    /// `pdxast.tree`: the tree [`crate::parse`] gives, for code written for it. Punct tokens and
-    /// error nodes are left out. A statement with no value (an error) gets an empty unquoted one.
-    /// The document has no lines (the Lua tree's are in this `Ast`).
+    /// `pdxast.tree`: the tree [`crate::parse`] gives, for code written for it, lines and all. Punct
+    /// tokens and error nodes are left out. A statement with no value (an error) gets an empty
+    /// unquoted one on line 0.
     pub fn tree(&self) -> Document {
         let mut b = Builder::with_name(&self.name);
         self.build(&mut b, &self.entries);
@@ -1152,15 +1152,24 @@ impl<'a> Ast<'a> {
 
     fn token(&self, t: TokenId) -> Text<'a> {
         let s = self.text(t);
+        let line = self.tokens[t].line;
         if self.tokens[t].kind == TokenKind::String {
             let end = if s.len() > 1 && s.last() == Some(&b'"') { s.len() - 1 } else { s.len() };
-            quoted(&s[1.min(end)..end])
+            Text { bytes: &s[1.min(end)..end], quoted: true, line }
         } else {
-            Text { bytes: s, quoted: false }
+            Text { bytes: s, quoted: false, line }
         }
     }
 
+    /// The entries of a block node, between the lines of its braces.
+    fn build_block(&self, b: &mut Builder, entries: &[Node], close: Option<TokenId>) {
+        self.build(b, entries);
+        b.set_line(close.map_or(self.eof_line, |c| self.tokens[c].line));
+        b.close();
+    }
+
     fn build(&self, b: &mut Builder, entries: &[Node]) {
+        let tag = |t: &Option<TokenId>| t.map(|t| self.text(t));
         for e in entries {
             match &e.kind {
                 NodeKind::Statement { key, op, value, .. } => {
@@ -1168,11 +1177,10 @@ impl<'a> Ast<'a> {
                     let key = self.token(k.token);
                     let op = op.and_then(|o| Op::from_bytes(self.text(o))).unwrap_or(Op::Eq);
                     match value.as_deref() {
-                        Some(Node { kind: NodeKind::Block { tag, entries, .. }, .. }) => {
-                            let tag = tag.map(|t| String::from_utf8_lossy(self.text(t)).into_owned());
-                            b.open_statement(key, op, tag.as_deref());
-                            self.build(b, entries);
-                            b.close();
+                        Some(Node { kind: NodeKind::Block { open, close, tag: t, entries }, .. }) => {
+                            b.set_line(self.tokens[*open].line);
+                            b.open_statement(key, op, tag(t));
+                            self.build_block(b, entries, *close);
                         }
                         Some(Node { kind: NodeKind::Value(v), .. }) => {
                             b.statement(key, op, self.token(v.token));
@@ -1187,16 +1195,15 @@ impl<'a> Ast<'a> {
                         b.value(self.token(v.token));
                     }
                 }
-                NodeKind::Block { tag, entries, .. } => {
-                    let tag = tag.map(|t| String::from_utf8_lossy(self.text(t)).into_owned());
-                    b.open_block(tag.as_deref());
-                    self.build(b, entries);
-                    b.close();
+                NodeKind::Block { open, close, tag: t, entries } => {
+                    b.set_line(self.tokens[*open].line);
+                    b.open_block(tag(t));
+                    self.build_block(b, entries, *close);
                 }
-                NodeKind::Condition { name, negated, entries, .. } => {
-                    b.open_condition(&String::from_utf8_lossy(name), *negated);
-                    self.build(b, entries);
-                    b.close();
+                NodeKind::Condition { open, name, negated, entries, close } => {
+                    b.set_line(self.tokens[*open].line);
+                    b.open_condition(name, *negated);
+                    self.build_block(b, entries, *close);
                 }
                 NodeKind::Error { .. } => {}
             }
