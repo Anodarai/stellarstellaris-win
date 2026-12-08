@@ -1,0 +1,14 @@
+[package]
+name = "stellar-loc"
+version = "0.1.0"
+edition = "2021"
+description = "The game's localisation texts and their formatting (ports of engine/localisation.lua, render/loctext.lua, render/names.lua). See README.md."
+license = "MIT"
+publish = false
+
+[dependencies]
+
+[dev-dependencies]
+# the oracle: the Lua modules this crate replaces, run in LuaJIT (removed with the Lua)
+mlua = { version = "0.11", features = ["luajit", "vendored"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
