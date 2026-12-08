@@ -112,6 +112,16 @@ pub struct Statement {
     pub block: Option<Vec<Statement>>,
 }
 
+// the derived drop would recurse once per level of nesting
+impl Drop for Statement {
+    fn drop(&mut self) {
+        let mut rest = self.block.take().unwrap_or_default();
+        while let Some(mut statement) = rest.pop() {
+            rest.extend(statement.block.take().unwrap_or_default());
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bug {
     pub kind: &'static str,

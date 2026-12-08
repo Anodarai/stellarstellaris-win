@@ -763,39 +763,54 @@ impl Builder {
 
     /// A deep copy of an entry of any document, lines kept.
     pub fn copy(&mut self, entry: Entry<'_>) -> &mut Self {
-        match entry {
+        // a stack, not recursion: a document may be nested deeper than the thread's stack allows
+        let mut open = Vec::new();
+        let mut next = Some(entry);
+        loop {
+            if let Some(block) = next.and_then(|e| self.copy_head(e)) {
+                open.push((block.iter(), block.last().unwrap_or(0)));
+            }
+            let Some((entries, last)) = open.last_mut() else { break };
+            next = entries.next();
+            if next.is_none() {
+                self.arena.close(*last);
+                open.pop();
+            }
+        }
+        self
+    }
+
+    /// Copies an entry without the entries of its block, which is left open and returned.
+    fn copy_head<'a>(&mut self, entry: Entry<'a>) -> Option<Block<'a>> {
+        let (e, block) = match entry {
             Entry::Token(t) => {
-                let e = self.token_entry(t.into());
-                self.arena.push(e);
+                self.value(t);
+                return None;
             }
             Entry::Statement(s) => match s.value {
                 Value::Token(t) => {
                     self.statement(s.key, s.op, t);
+                    return None;
                 }
                 Value::Block(b) => {
                     let mut e = self.statement_entry(s.key.into(), s.op);
                     e.flags |= VALUE_BLOCK;
-                    self.copy_open(e, b);
+                    (e, b)
                 }
             },
-            Entry::Block(b) => self.copy_open(RawEntry::new(BLOCK, b.line()), b),
+            Entry::Block(b) => (RawEntry::new(BLOCK, b.line()), b),
             Entry::Condition(c) => {
                 let mut e = RawEntry::new(CONDITION, c.body.line());
                 e.key = self.span(c.param);
                 if c.negated {
                     e.flags |= NEGATED;
                 }
-                self.copy_open(e, c.body);
+                (e, c.body)
             }
-        }
-        self
-    }
-
-    fn copy_open(&mut self, e: RawEntry, block: Block<'_>) {
+        };
         let tag = block.tag().map(|t| self.span(t)).unwrap_or_default();
         self.arena.open(e, block.line(), tag);
-        self.copy_entries(block);
-        self.arena.close(block.last().unwrap_or(0));
+        Some(block)
     }
 
     /// Deep copies of every entry of a block (to splice one block's entries into another).

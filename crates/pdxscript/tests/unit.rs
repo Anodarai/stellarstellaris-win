@@ -689,3 +689,24 @@ fn builder() {
     assert_eq!((a.line(), a.last(), statement(a, 0).line), (1, Some(4), 2));
     assert_eq!(statement(copy.root(), 2).line, 5);
 }
+
+/// a test thread has 2 MB of stack: recursion per level would not get far
+#[test]
+fn deep_input() {
+    let text = format!("{}b = c{}", "a = { ".repeat(20_000), " }".repeat(20_000));
+    let d = doc(&text);
+    let written = d.write();
+    assert_eq!(parse(written.clone(), "again").unwrap().write(), written);
+    let mut b = Builder::new();
+    b.copy_entries(d.root());
+    assert_eq!(b.finish().write(), written);
+
+    let a = tree_of(&text, None);
+    assert_eq!(a.print(), text.as_bytes());
+    a.walk(&mut |_, _| {});
+    a.tree();
+    pdxscript::versions::requirements(&a);
+    let reading = pdxscript::reader::read(text.as_bytes(), Default::default(), Default::default());
+    drop(reading);
+    drop(a);
+}
