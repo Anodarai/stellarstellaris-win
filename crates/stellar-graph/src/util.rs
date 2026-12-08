@@ -4,6 +4,7 @@
 //! reaches a graph operation, this port iterates in insertion order instead (see the README's
 //! "Order" section for why no value depends on it).
 
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
 
@@ -76,17 +77,26 @@ impl<K: Hash + Eq + Clone, V> OrderedMap<K, V> {
         Self::default()
     }
     #[inline]
-    pub fn get(&self, k: &K) -> Option<&V> {
+    pub fn get<Q: ?Sized + Hash + Eq>(&self, k: &Q) -> Option<&V>
+    where
+        K: Borrow<Q>,
+    {
         self.index.get(k).map(|&i| &self.entries[i].1)
     }
     #[inline]
-    pub fn get_mut(&mut self, k: &K) -> Option<&mut V> {
+    pub fn get_mut<Q: ?Sized + Hash + Eq>(&mut self, k: &Q) -> Option<&mut V>
+    where
+        K: Borrow<Q>,
+    {
         match self.index.get(k) {
             Some(&i) => Some(&mut self.entries[i].1),
             None => None,
         }
     }
-    pub fn contains_key(&self, k: &K) -> bool {
+    pub fn contains_key<Q: ?Sized + Hash + Eq>(&self, k: &Q) -> bool
+    where
+        K: Borrow<Q>,
+    {
         self.index.contains_key(k)
     }
     /// inserts or replaces (a replaced entry keeps its place)
@@ -98,7 +108,10 @@ impl<K: Hash + Eq + Clone, V> OrderedMap<K, V> {
             self.entries.push((k, v));
         }
     }
-    pub fn remove(&mut self, k: &K) -> Option<V> {
+    pub fn remove<Q: ?Sized + Hash + Eq>(&mut self, k: &Q) -> Option<V>
+    where
+        K: Borrow<Q>,
+    {
         let i = self.index.remove(k)?;
         let (_, v) = self.entries.swap_remove(i);
         if i < self.entries.len() {

@@ -912,7 +912,7 @@ fn schedule_work_spread_over_frames_before_its_deadline() {
     let mut s = Scheduler::new(SOptions { fps: 10.0, budget: 0.0, tick: Some(1.0), clock: Some(clock), chunk: 1, ..Default::default() });
     // 100 TICK nodes, 100 MONTH nodes, 10 FRAME nodes, 50 READ nodes behind one input
     let a = g.input(0.0);
-    let mut make = |g: &mut Graph, k: usize, c: u8| -> Vec<NodeId> {
+    let make = |g: &mut Graph, k: usize, c: u8| -> Vec<NodeId> {
         (1..=k)
             .map(|i| {
                 let n = g.add(Op::Sum, Some(0.0), c);

@@ -29,7 +29,7 @@
 //! let fleet = tree.holder("fleet", 7);
 //! let ship = tree.holder("ship", 42);
 //! tree.link(fleet, country, 1.0, None).unwrap();      // the fleet reads the country's modifiers
-//! tree.link(ship, fleet, 1.0, Some(ships)).unwrap();  // only ship modifiers pass
+//! tree.link(ship, fleet, 1.0, Some(ships as i64)).unwrap(); // only ship modifiers pass
 //! tree.add(country, "edict:x", &[("ship_fire_rate_mult".into(), 0.1)]);
 //! assert_eq!(tree.get(ship, "ship_fire_rate_mult".into()), 0.1);
 //! ```
@@ -287,6 +287,18 @@ pub struct Link {
     pub via: FxHashMap<TypeId, NodeId>,
 }
 
+/// A type on a holder: its local sum and its node (one lookup for both: a source's change reads
+/// and writes both, and a cold holder costs a cache miss per table)
+#[derive(Clone, Copy, Debug, Default)]
+struct Slot {
+    /// the local sum (its own sources)
+    value: f64,
+    /// the value node, 0 while none is made
+    node: NodeId,
+    /// a source has had the type (the Lua's `values[t] ~= nil`)
+    has_value: bool,
+}
+
 /// An object's modifier
 #[derive(Clone, Debug)]
 pub struct Holder {
@@ -295,12 +307,91 @@ pub struct Holder {
     pub parents: Vec<Link>,
     /// the holders that read this one
     pub children: OrderedMap<HolderId, ()>,
-    /// the local sum of each type (its own sources)
-    pub values: FxHashMap<TypeId, f64>,
-    /// source -> (type, value), each type once
-    pub sources: OrderedMap<String, Vec<(TypeId, f64)>>,
-    /// the value node of each type made so far
-    pub nodes: OrderedMap<TypeId, NodeId>,
+    /// its sources (interned names), each (type, value), each type once
+    sources: Sources,
+    slots: FxHashMap<TypeId, Slot>,
+    /// the value nodes made so far, (type, node) in the order made
+    nodes: Vec<(TypeId, NodeId)>,
+}
+
+/// An interned source name
+type SourceId = u32;
+
+/// A holder's sources: a short list scanned (a holder has a few), indexed past 32. Removal moves the
+/// last source into the hole (the order [`Tree::sources`] lists them in).
+#[derive(Clone, Debug, Default)]
+struct Sources {
+    ids: Vec<SourceId>,
+    vals: Vec<Vec<(TypeId, f64)>>,
+    index: Option<FxHashMap<SourceId, usize>>,
+}
+
+impl Sources {
+    const INDEX_FROM: usize = 32;
+
+    #[inline]
+    fn find(&self, id: SourceId) -> Option<usize> {
+        match &self.index {
+            Some(m) => m.get(&id).copied(),
+            None => self.ids.iter().position(|&x| x == id),
+        }
+    }
+
+    fn remove(&mut self, id: SourceId) -> Option<Vec<(TypeId, f64)>> {
+        let i = self.find(id)?;
+        self.ids.swap_remove(i);
+        let v = self.vals.swap_remove(i);
+        if let Some(m) = &mut self.index {
+            m.remove(&id);
+            if i < self.ids.len() {
+                m.insert(self.ids[i], i);
+            }
+        }
+        Some(v)
+    }
+
+    fn insert(&mut self, id: SourceId, v: Vec<(TypeId, f64)>) {
+        if let Some(i) = self.find(id) {
+            self.vals[i] = v;
+            return;
+        }
+        self.ids.push(id);
+        self.vals.push(v);
+        let n = self.ids.len();
+        match &mut self.index {
+            Some(m) => {
+                m.insert(id, n - 1);
+            }
+            None if n > Self::INDEX_FROM => {
+                self.index = Some(self.ids.iter().enumerate().map(|(i, &x)| (x, i)).collect());
+            }
+            None => {}
+        }
+    }
+}
+
+impl Holder {
+    /// the local sum of a type (its own sources, not its parents')
+    #[inline]
+    pub fn value(&self, t: TypeId) -> f64 {
+        self.slots.get(&t).map_or(0.0, |s| s.value)
+    }
+
+    /// the (type, local sum) of every type a source has had (any order)
+    pub fn values(&self) -> impl Iterator<Item = (TypeId, f64)> + '_ {
+        self.slots.iter().filter(|(_, s)| s.has_value).map(|(&t, s)| (t, s.value))
+    }
+
+    /// the value node of a type, if made
+    #[inline]
+    pub fn node(&self, t: TypeId) -> Option<NodeId> {
+        self.slots.get(&t).and_then(|s| (s.node != 0).then_some(s.node))
+    }
+
+    /// the (type, node) of every value node made, in the order made
+    pub fn nodes(&self) -> &[(TypeId, NodeId)] {
+        &self.nodes
+    }
 }
 
 /// The tree: the graph it builds on, the definitions, the holders
@@ -308,6 +399,8 @@ pub struct Tree {
     pub g: Graph,
     pub defs: Definitions,
     holders: Vec<Option<Holder>>,
+    source_ids: FxHashMap<String, SourceId>,
+    source_names: Vec<String>,
     by_kind: HashMap<String, FxHashMap<u64, HolderId>>,
     nholders: usize,
     nnodes: usize,
@@ -320,6 +413,8 @@ impl Tree {
             g,
             defs,
             holders: Vec::new(),
+            source_ids: FxHashMap::default(),
+            source_names: Vec::new(),
             by_kind: HashMap::new(),
             nholders: 0,
             nnodes: 0,
@@ -388,13 +483,15 @@ impl Tree {
 
     // the value node of type t on holder h, made on demand with its parents' nodes
     fn node_id(&mut self, h: HolderId, t: TypeId) -> NodeId {
-        if let Some(&n) = self.h(h).nodes.get(&t) {
+        if let Some(n) = self.h(h).node(t) {
             return n;
         }
         self.g.tick("modifier node made");
-        let base = self.h(h).values.get(&t).copied().unwrap_or(0.0);
+        let base = self.h(h).value(t);
         let n = self.g.sum(base);
-        self.hm(h).nodes.insert(t, n);
+        let hm = self.hm(h);
+        hm.slots.entry(t).or_default().node = n;
+        hm.nodes.push((t, n));
         self.owner.insert(n, (h, t));
         self.nnodes += 1;
         for li in 0..self.h(h).parents.len() {
@@ -421,9 +518,9 @@ impl Tree {
             key,
             parents: Vec::new(),
             children: OrderedMap::new(),
-            values: FxHashMap::default(),
-            sources: OrderedMap::new(),
-            nodes: OrderedMap::new(),
+            sources: Sources::default(),
+            slots: FxHashMap::default(),
+            nodes: Vec::new(),
         }));
         self.by_kind.entry(kind.to_string()).or_default().insert(key, h);
         self.nholders += 1;
@@ -436,7 +533,7 @@ impl Tree {
 
     // the (type, node) pairs of a holder, in order (a copy: the caller changes the graph)
     fn node_list(&self, h: HolderId) -> Vec<(TypeId, NodeId)> {
-        self.h(h).nodes.entries().to_vec()
+        self.h(h).nodes.clone()
     }
 
     fn add_link(&mut self, child: HolderId, link: Link) -> usize {
@@ -501,7 +598,7 @@ impl Tree {
             }
             let mask = self.h(child).parents[i].mask;
             for (t, n) in self.node_list(child) {
-                let pn = self.h(parent).nodes.get(&t).copied();
+                let pn = self.h(parent).node(t);
                 if let Some(pn) = pn {
                     if self.passes(t, mask) {
                         self.disconnect(child, i, pn, n, t);
@@ -529,7 +626,7 @@ impl Tree {
         self.hm(child).parents[li].scale = scale;
         let mask = self.h(child).parents[li].mask;
         for (t, n) in self.node_list(child) {
-            if let Some(pn) = self.h(parent).nodes.get(&t).copied() {
+            if let Some(pn) = self.h(parent).node(t) {
                 if self.passes(t, mask) {
                     self.g.set_coef(pn, n, scale).expect("stellar.graph.modifiers: set_coef");
                 }
@@ -538,45 +635,85 @@ impl Tree {
         Ok(true)
     }
 
+    #[inline]
     fn add_value(&mut self, h: HolderId, t: TypeId, v: f64) {
-        let hm = self.hm(h);
-        let x = hm.values.get(&t).copied().unwrap_or(0.0) + v;
-        hm.values.insert(t, x);
-        if let Some(&n) = hm.nodes.get(&t) {
+        let slot = self.hm(h).slots.entry(t).or_default();
+        let x = slot.value + v;
+        slot.value = x;
+        slot.has_value = true;
+        let n = slot.node;
+        if n != 0 {
             self.g.set_base(n, x).expect("stellar.graph.modifiers: set_base");
         }
     }
 
-    /// adds (or replaces) a source on a holder: (type, value) pairs
-    pub fn add(&mut self, h: HolderId, source: &str, values: &[(Ty, f64)]) {
-        if self.h(h).sources.contains_key(&source.to_string()) {
-            self.remove(h, source);
+    fn source_id(&mut self, name: &str) -> SourceId {
+        if let Some(&id) = self.source_ids.get(name) {
+            return id;
         }
-        let mut stored: Vec<(TypeId, f64)> = Vec::with_capacity(values.len());
-        for &(t, v) in values {
-            let id = self.defs.id(t);
+        let id = self.source_names.len() as SourceId;
+        self.source_names.push(name.to_string());
+        self.source_ids.insert(name.to_string(), id);
+        id
+    }
+
+    /// the names of a holder's sources
+    pub fn sources(&self, h: HolderId) -> Vec<String> {
+        self.h(h).sources.ids.iter().map(|&id| self.source_names[id as usize].clone()).collect()
+    }
+
+    /// the (type, value) pairs of a source on a holder
+    pub fn source(&self, h: HolderId, name: &str) -> Option<&[(TypeId, f64)]> {
+        let id = *self.source_ids.get(name)?;
+        let s = &self.get_holder(h)?.sources;
+        s.find(id).map(|i| s.vals[i].as_slice())
+    }
+
+    // a source's values out (its storage back, to reuse)
+    fn take_source(&mut self, h: HolderId, id: SourceId) -> Option<Vec<(TypeId, f64)>> {
+        let stored = self.hm(h).sources.remove(id)?;
+        for &(t, v) in &stored {
+            self.add_value(h, t, -v);
+        }
+        Some(stored)
+    }
+
+    fn add_iter(&mut self, h: HolderId, source: &str, values: impl Iterator<Item = (TypeId, f64)>, n: usize) {
+        let sid = self.source_id(source);
+        let mut stored = match self.take_source(h, sid) {
+            Some(mut v) => {
+                v.clear();
+                v
+            }
+            None => Vec::with_capacity(n),
+        };
+        for (id, v) in values {
             match stored.iter_mut().find(|(s, _)| *s == id) {
                 Some(e) => e.1 += v,
                 None => stored.push((id, v)),
             }
             self.add_value(h, id, v);
         }
-        self.hm(h).sources.insert(source.to_string(), stored);
+        self.hm(h).sources.insert(sid, stored);
+    }
+
+    /// adds (or replaces) a source on a holder: (type, value) pairs
+    pub fn add(&mut self, h: HolderId, source: &str, values: &[(Ty, f64)]) {
+        let ids: Vec<(TypeId, f64)> = values.iter().map(|&(t, v)| (self.defs.id(t), v)).collect();
+        self.add_iter(h, source, ids.into_iter(), values.len());
     }
 
     /// [`Tree::add`] with type ids
     pub fn add_ids(&mut self, h: HolderId, source: &str, values: &[(TypeId, f64)]) {
-        let v: Vec<(Ty, f64)> = values.iter().map(|&(t, v)| (Ty::Id(t), v)).collect();
-        self.add(h, source, &v);
+        self.add_iter(h, source, values.iter().copied(), values.len());
     }
 
     /// removes a source; -> whether there was one
     pub fn remove(&mut self, h: HolderId, source: &str) -> bool {
-        let Some(stored) = self.hm(h).sources.remove(&source.to_string()) else { return false };
-        for (t, v) in stored {
-            self.add_value(h, t, -v);
+        match self.source_ids.get(source) {
+            Some(&id) => self.take_source(h, id).is_some(),
+            None => false,
         }
-        true
     }
 
     /// the node of a type on a holder (to read it or build formulas on it)
@@ -594,14 +731,14 @@ impl Tree {
     /// the value of a type on a holder if it is known without computing (a node made and clean):
     /// what a reader on another thread may take from `&Tree`
     pub fn peek(&self, h: HolderId, t: TypeId) -> Option<f64> {
-        let n = *self.get_holder(h)?.nodes.get(&t)?;
+        let n = self.get_holder(h)?.node(t)?;
         self.g.value_if_clean(n)
     }
 
     /// the local sum of a type on a holder (its own sources, not its parents')
     pub fn local_value(&mut self, h: HolderId, t: Ty) -> f64 {
         let id = self.defs.id(t);
-        self.h(h).values.get(&id).copied().unwrap_or(0.0)
+        self.h(h).value(id)
     }
 
     /// removes a holder: its links and its nodes (the children lose what they read from it). Its

@@ -707,7 +707,7 @@ impl Mirror {
         }
         let own_changed = info.own_key.as_deref() != Some(own_key.as_str());
         if own_changed {
-            let names: Vec<String> = self.tree.get_holder(h).unwrap().sources.keys().cloned().collect();
+            let names: Vec<String> = self.tree.sources(h);
             for name in names {
                 self.tree.remove(h, &name);
             }
@@ -740,7 +740,7 @@ impl Mirror {
         let holder = self.tree.get_holder(h).unwrap();
         let mut seen: HashSet<TypeId> = HashSet::new();
         let mut list: Vec<TypeId> = Vec::new();
-        for (&ty, &v) in holder.values.iter() {
+        for (ty, v) in holder.values() {
             if v != 0.0 && seen.insert(ty) {
                 list.push(ty);
             }
@@ -772,7 +772,7 @@ impl Mirror {
         let hs: Vec<HolderId> = self.holders.values().copied().collect();
         for h in hs {
             for &ty in self.types(h).iter() {
-                if self.tree.get_holder(h).unwrap().nodes.get(&ty).is_none() {
+                if self.tree.get_holder(h).unwrap().node(ty).is_none() {
                     made += 1;
                 }
                 self.tree.node(h, Ty::Id(ty));
