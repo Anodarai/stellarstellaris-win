@@ -48,10 +48,37 @@ pub struct Where {
     pub gate: u64,
     pub allow_get_player: u64,
     pub current_game_state: u64,
+    /// whether CGameApplication::Update named the same globals (4.5.x: it opens the gate itself;
+    /// 4.6.x: it no longer does, CheckTick alone names them)
+    pub update_agrees: bool,
+}
+
+/// The stores `mov byte ptr [rip+x], value` in `code` (address, global) whose global the same
+/// function saved before (`movzx r32, byte ptr [rip+x]`): the game's scoped guards do that, plain
+/// stores do not.
+fn guarded_stores(code: &Region, memory: &dyn Memory, value: u8) -> Result<Vec<(u64, u64)>, String> {
+    let store = Pattern::parse(&format!("c6 05 ?? ?? ?? ?? {value:02x}"))?;
+    let save = Pattern::parse("0f b6 [00...101] ?? ?? ?? ??")?;
+    let saved: Vec<(u64, u64)> = code.find(&save).into_iter().filter_map(|at| Some((at, memory.relative(at + 3, at + 7)?))).collect();
+    let mut out = Vec::new();
+    for at in code.find(&store) {
+        let Some(target) = memory.relative(at + 2, at + 7) else { continue };
+        if saved.iter().any(|&(s, t)| t == target && s < at) {
+            out.push((at, target));
+        }
+    }
+    Ok(out)
 }
 
 /// Finds the functions and the globals (`game.locate`). `found` is `resolve::functions(image)`;
 /// `memory` reads the game's code (the process, or the exe file offline).
+///
+/// CInGameIdler::CheckTick, which queues the tick commands, opens the game state the same way in
+/// every build from 4.5.2 to 4.6.1: it saves g_AllowGlobalGameStateAccess and sets it to 1 (its
+/// only guarded store of 1), then saves g_AllowGetPlayer and sets it to 0 (the next guarded store) (`movzx`, then `mov byte ptr [rip+x], imm8`), and it
+/// begins by loading g_CurrentGameState (`mov r64, [rip+x]`, read again further on). Up to 4.5.4,
+/// CGameApplication::Update opened them too (the Lua's anchor): where it still does, it must name
+/// the same globals.
 pub fn locate(image: &Image, found: &Resolved, memory: &dyn Memory) -> Result<Where, String> {
     let mut regions = Vec::new();
     for name in FUNCTIONS {
@@ -60,36 +87,51 @@ pub fn locate(image: &Image, found: &Resolved, memory: &dyn Memory) -> Result<Wh
         regions.push((start, end));
     }
     let (update, check_tick) = (regions[1], regions[2]);
-    let update_code = Region::read(memory, update.0, update.1)?;
     let check_code = Region::read(memory, check_tick.0, check_tick.1)?;
 
-    // CGameApplication::Update opens the game state: g_AllowGetPlayer = 0, then
-    // g_AllowGlobalGameStateAccess = 1 (two `mov byte ptr [rip+x], imm8`), and soon after compares
-    // g_CurrentGameState with 0 (`cmp qword ptr [rip+x], reg`: REX.W 39 /r, mod 00, rm 101);
-    // CInGameIdler::CheckTick opens the same gate
+    let opened = guarded_stores(&check_code, memory, 1)?;
+    let (gate_at, gate) = match opened[..] {
+        [g] => g,
+        _ => return Err(format!("CInGameIdler::CheckTick: {} guarded stores of 1, expected 1 (the gate)", opened.len())),
+    };
+    // the first guarded store of 0 after it, within a few instructions (0x24 bytes on)
+    let allow_get_player = guarded_stores(&check_code, memory, 0)?
+        .into_iter()
+        .filter(|&(at, g)| at > gate_at && at < gate_at + 0x80 && g != gate)
+        .min()
+        .map(|(_, g)| g)
+        .ok_or("CInGameIdler::CheckTick: no guarded store of 0 after the gate's (g_AllowGetPlayer)")?;
+    // g_CurrentGameState: the first `mov r64, [rip+x]`, whose global CheckTick reads again
+    let load = Pattern::parse("[01001.00] 8b [00...101] ?? ?? ?? ??")?;
+    let loads: Vec<u64> = check_code.find(&load).into_iter().filter_map(|at| memory.relative(at + 3, at + 7)).collect();
+    let current_game_state = *loads.first().ok_or("CInGameIdler::CheckTick: no load of g_CurrentGameState")?;
+    if loads.iter().filter(|&&t| t == current_game_state).count() < 2 {
+        return Err("CInGameIdler::CheckTick: its first global is read only once (not g_CurrentGameState?)".into());
+    }
+
+    // the Lua's anchor, where it is still there: CGameApplication::Update sets g_AllowGetPlayer = 0
+    // then the gate = 1 (two `mov byte ptr [rip+x], imm8`), and soon after compares
+    // g_CurrentGameState with 0 (`cmp qword ptr [rip+x], reg`: REX.W 39 /r, mod 00, rm 101)
+    let update_code = Region::read(memory, update.0, update.1)?;
     let p_gate = Pattern::parse("c6 05 ?? ?? ?? ?? 00 c6 05 ?? ?? ?? ?? 01")?;
     let p_compare = Pattern::parse("[01001.00] 39 [00...101] ?? ?? ?? ??")?;
-    let p_opens = Pattern::parse("c6 05 ?? ?? ?? ?? 01")?;
-    let gate_at = update_code
-        .find_count("sigmatch: the gate in CGameApplication::Update", &p_gate, 1)?[0];
-    let read_err = || "cannot read the code".to_string();
-    let allow_get_player = memory.relative(gate_at + 2, gate_at + 7).ok_or_else(read_err)?;
-    let gate = memory.relative(gate_at + 9, gate_at + 14).ok_or_else(read_err)?;
-
-    // the first comparison after the gate
-    let first = update_code
-        .find(&p_compare)
-        .into_iter()
-        .filter(|&at| at >= gate_at + 14)
-        .min()
-        .ok_or("CGameApplication::Update: no cmp with g_CurrentGameState")?;
-    let current_game_state = memory.relative(first + 3, first + 7).ok_or_else(read_err)?;
-
-    let confirmed = check_code.find(&p_opens).into_iter().any(|at| memory.relative(at + 2, at + 7) == Some(gate));
-    if !confirmed {
-        return Err("CInGameIdler::CheckTick does not open the gate CGameApplication::Update opens".into());
+    let mut update_agrees = false;
+    if let [at] = update_code.find(&p_gate)[..] {
+        let first = update_code.find(&p_compare).into_iter().filter(|&c| c >= at + 14).min();
+        let names = (
+            memory.relative(at + 9, at + 14),
+            memory.relative(at + 2, at + 7),
+            first.and_then(|c| memory.relative(c + 3, c + 7)),
+        );
+        if names != (Some(gate), Some(allow_get_player), Some(current_game_state)) {
+            return Err(format!(
+                "CGameApplication::Update and CInGameIdler::CheckTick name other globals: {names:x?} vs {:x?}",
+                (gate, allow_get_player, current_game_state)
+            ));
+        }
+        update_agrees = true;
     }
-    Ok(Where { handle_turn_tick: regions[0].0, update: update.0, check_tick: check_tick.0, gate, allow_get_player, current_game_state })
+    Ok(Where { handle_turn_tick: regions[0].0, update: update.0, check_tick: check_tick.0, gate, allow_get_player, current_game_state, update_agrees })
 }
 
 /// The date of a game date in hours: (year, month, day). The date counts hours from 5000 years
@@ -278,10 +320,11 @@ mod runtime {
             t0.elapsed().as_secs_f64()
         );
         log!(
-            "game: g_AllowGlobalGameStateAccess {:#x}, g_AllowGetPlayer {:#x}, g_CurrentGameState {:#x}",
+            "game: g_AllowGlobalGameStateAccess {:#x}, g_AllowGetPlayer {:#x}, g_CurrentGameState {:#x} (from CheckTick; {})",
             w.gate,
             w.allow_get_player,
-            w.current_game_state
+            w.current_game_state,
+            if w.update_agrees { "CGameApplication::Update names the same" } else { "CGameApplication::Update no longer opens the gate" }
         );
         if memory.u8(w.gate).is_none() {
             return Err(format!("cannot read the gate at {:#x}", w.gate));

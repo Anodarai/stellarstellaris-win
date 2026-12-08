@@ -1,0 +1,32 @@
+[package]
+name = "stellar-proxy"
+version = "0.1.0"
+edition = "2021"
+description = "version.dll for the Stellaris folder: forwards the real one and loads stellar-injected.dll with the game"
+license = "MIT"
+publish = false
+
+[lib]
+# version.dll
+name = "version"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+] }
+
+[profile.release]
+opt-level = "s"
+panic = "abort"
+lto = true
+debug = 1
+
+[profile.dev]
+panic = "abort"
