@@ -4,16 +4,24 @@
 //! | | Lua | |
 //! |---|---|---|
 //! | [`parse`], [`write`], [`unescape`], [`Document`] | `pdxscript.lua` | the tree everything reads |
+//! | [`lexer`] | `pdxlexer.lua` | the game's tokenizer, per version |
+//! | [`reader`] | `pdxreader.lua` | the game's statement reader, per version |
+//! | [`math`] | `pdxmath.lua` | the game's inline math, per version |
 //!
 //! Text is bytes throughout: nothing assumes UTF-8.
 
 use std::borrow::Cow;
 
+pub mod lexer;
+pub mod math;
 pub mod parse;
+pub mod reader;
 pub mod tree;
+mod version;
 pub mod write;
 
 pub use parse::{parse, ParseError, Warning};
+pub use version::compare_versions;
 pub use tree::{
     quoted, Block, Builder, Condition, Document, Entries, Entry, Op, Statement, Text, Token, Value,
 };
