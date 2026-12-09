@@ -4,7 +4,7 @@
 //! the definitions of every `common/` folder of the vanilla file set, the script layer
 //! (`sim/lua/simscript`: events, on_actions, scripted triggers, effects and values), the world
 //! loaded from a save, and the engine's systems. This module is the platform under it: a LuaJIT
-//! state with the require paths (`sim/lua`, the repo's `lua/`, the pdxscript library), the
+//! state with the require paths (`sim/lua`, the repo's `lua/`; `pdxscript` and `stellar.script.source` come from Rust), the
 //! `RUST` helpers (`list_files`, `clock`, `date`, `rand`) and the calls into `engine`.
 //!
 //! The date and the game's random number generator are the platform's: the scheduler advances the
@@ -19,7 +19,7 @@ use mlua::{Function, Lua, LuaOptions, StdLib, Table};
 use crate::date::Date;
 use crate::rng::NoiseRandom;
 
-/// The directory the Lua tree is read from (`sim/lua`, `lua/`, `lib/stellar-lua-pdxscript`,
+/// The directory the Lua tree is read from (`sim/lua`, `lua/`,
 /// `sim/render/lua`), found at run time: `STELLAR_HOME` if set; else the executable's directory if
 /// it holds the tree (`sim/lua/engine`: a release package); else the repository the crate was built
 /// from (its parent directory).
@@ -211,7 +211,7 @@ pub fn new_lua() -> mlua::Result<Lua> {
     package.set(
         "path",
         format!(
-            "{repo}/sim/lua/?.lua;{repo}/sim/lua/?/init.lua;{repo}/lib/stellar-lua-pdxscript/?.lua;{repo}/lua/?.lua;{repo}/lua/?/init.lua"
+            "{repo}/sim/lua/?.lua;{repo}/sim/lua/?/init.lua;{repo}/lua/?.lua;{repo}/lua/?/init.lua"
         ),
     )?;
     let rust = lua.create_table()?;
@@ -239,17 +239,18 @@ pub fn new_lua() -> mlua::Result<Lua> {
         lua.create_function(|_, (position, seed): (u32, u32)| Ok(crate::rng::noise_raw(position, seed)))?,
     )?;
     lua.globals().set("RUST", rust)?;
+    // pdxscript and stellar.script.source, in Rust (crates/pdxscript, crates/stellar-script-source)
+    crate::script_source::register(&lua)?;
     // engine.localisation, render.loctext and render.names, in Rust (crates/stellar-loc)
     crate::loc::register(&lua)?;
     // engine.newgame.triangle and engine.newgame.delaunay, in Rust (crates/stellar-newgame)
     crate::newgame::register(&lua)?;
     lua.globals().set("E", lua.create_table()?)?;
-    // the simulation's modules compiled now, the first three templates of the path above (a
+    // the simulation's modules compiled now, the first two templates of the path above (a
     // module's compile at its first require would be a step the VM cannot stop)
     let templates = lua.create_sequence_from([
         lua.create_sequence_from([format!("{repo}/sim/lua"), "?.lua".to_string()])?,
         lua.create_sequence_from([format!("{repo}/sim/lua"), "?/init.lua".to_string()])?,
-        lua.create_sequence_from([format!("{repo}/lib/stellar-lua-pdxscript"), "?.lua".to_string()])?,
     ])?;
     precompile.call::<()>(templates)?;
     Ok(lua)

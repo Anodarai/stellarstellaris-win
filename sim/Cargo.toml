@@ -15,6 +15,10 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 stellar-vfs = { path = "../crates/stellar-vfs", features = ["lua"] }
 # the localisation texts and formats (engine.localisation, render.loctext, render.names: sim/src/loc.rs)
 stellar-loc = { path = "../crates/stellar-loc" }
+# Paradox script text to a tree and back, and the game's script files with the mods over them
+# (pdxscript and stellar.script.source: sim/src/script_source)
+pdxscript = { path = "../crates/pdxscript" }
+stellar-script-source = { path = "../crates/stellar-script-source" }
 # the galaxy generator's geometry (engine.newgame.triangle, engine.newgame.delaunay: sim/src/newgame.rs)
 stellar-newgame = { path = "../crates/stellar-newgame" }
 

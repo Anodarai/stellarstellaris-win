@@ -11,9 +11,6 @@ pdxscript = { path = "../pdxscript" }
 stellar-vfs = { path = "../stellar-vfs" }
 
 [dev-dependencies]
-# the oracle: source.lua, which this crate replaces, run in LuaJIT as the simulation runs it
-# (removed with the Lua)
-mlua = { version = "0.11", features = ["luajit", "vendored"] }
 stellar-vfs = { path = "../stellar-vfs", features = ["lua"] }
 
 [profile.release]

@@ -19,6 +19,8 @@
 //! - [`modcheck`]: the modifier model against a capture of the game's modifier nodes
 //! - [`frametime`]: the simulation inside a rendered game's frames, timed (docs/frame_timing.md)
 //! - [`preempt`]: the Lua VM stopping a coroutine past a deadline (a count hook that yields)
+//! - [`script_source`]: the `pdxscript` and `stellar.script.source` modules the Lua side requires,
+//!   served from `crates/pdxscript` and `crates/stellar-script-source`
 //! - [`vfs`]: the game's files with the mods over them, shared by every Lua state
 //!   (docs/script_loading.md)
 //! - [`cadence`]: the simulation's threads in 1 ms slices, every other millisecond unused
@@ -40,6 +42,7 @@ pub mod preempt;
 pub mod rng;
 pub mod runtime;
 pub mod save;
+pub mod script_source;
 pub mod scheduler;
 pub mod store;
 pub mod vfs;

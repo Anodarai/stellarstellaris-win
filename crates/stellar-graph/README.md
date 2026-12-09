@@ -117,7 +117,6 @@ when run from a worktree.
 | `oracle_tree` | random holders, link/link_fixed (repeated pairs), unlink, set_scale, sources, destroy, get, local_value, counts | seeds 1–6: 1,560 rounds, 1.51M values bit-identical |
 | `oracle_economy` | random category trees (parents, add/mult tables, triggered modifiers), gated blocks, category triggers, scales, totals | seeds 1–4: 960 rounds, 249k values bit-identical |
 | `oracle_schedule` | a fake clock, random graphs of every class, frames, barriers, speed/date changes, plans; every work count, time, cost, fps and statistic | seeds 1–4: 960 rounds, 1.55M values bit-identical |
-| `oracle_modifier_types` | the 4.6.1 game files read by the Lua (`stellar.script.source`), the same trees handed to Rust `generate` | 24 folders, 3,114 definitions, 46,918 types: same names, order and categories (Lua 0.12 s, Rust 0.018 s) |
 | ... continued | a modifiers.log written from that list, then `make_static` | 320 ship sizes, the built-in 99 ship size stats and 828 static types again (compared as masks: a type a database registers again says "Ships" where the table lists its six labels) |
 
 `ORACLE_SEED` and `ORACLE_ROUNDS` (default 1 and 60) select other runs. When two traces differ, the
@@ -170,7 +169,7 @@ halved its cost (14 → 7 ms at 50k ships, with the benchmark's split timing in 
   `Value::Text(text)` and a block recurses; `Entry::Token` → `Item::Word`; a block in a list and
   `Entry::Condition` → `Item::Block(entries)`. A `Folder` over `stellar.script.source.definitions`'s
   Rust port (stream X2) then feeds `Definitions::read_game` and `modifier_types::generate`.
-  `oracle_modifier_types.rs::block` does the same conversion from the Lua tree.
+  (the oracle that did the same conversion from the Lua tree was deleted with `source.lua`.)
 - **Yield.** Install `Graph::set_yield` with stream P's `slice`. The assumption is blocking (see
   above).
 - **Sim callers** (`engine/modifiers/{world,incremental,check}.lua`, `engine/economy.lua`,

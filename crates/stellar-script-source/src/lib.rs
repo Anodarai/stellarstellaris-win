@@ -105,16 +105,28 @@ struct Parsed {
 }
 
 /// A file's text and where its lines start, as [`instantiate`] reads it.
-pub(crate) struct Lines {
+pub struct Lines {
     version: u64,
     text: Vec<u8>,
     starts: Vec<usize>,
 }
 
 impl Lines {
+    /// The lines of `text`, read at `version` of its file.
+    pub fn new(version: u64, text: Vec<u8>) -> Lines {
+        let mut starts = vec![0];
+        starts.extend(text.iter().enumerate().filter(|(_, &c)| c == b'\n').map(|(i, _)| i + 1));
+        Lines { version, text, starts }
+    }
+
+    /// The version of the file this was read at.
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
     /// `table.concat(lines, "\n", first, last)` of the text's lines (1-based, `last` past the end:
     /// to the end).
-    pub(crate) fn range(&self, first: u32, last: u32) -> &[u8] {
+    pub fn range(&self, first: u32, last: u32) -> &[u8] {
         let count = self.starts.len();
         let (first, last) = (first as usize, (last as usize).min(count));
         if first == 0 || first > last {
@@ -270,9 +282,7 @@ impl FileSystem {
             }
         }
         let text = self.read(relative)?;
-        let mut starts = vec![0];
-        starts.extend(text.iter().enumerate().filter(|(_, &c)| c == b'\n').map(|(i, _)| i + 1));
-        let lines = Arc::new(Lines { version, text, starts });
+        let lines = Arc::new(Lines::new(version, text));
         self.0.lines.lock().unwrap().insert(relative.to_string(), lines.clone());
         Ok(lines)
     }

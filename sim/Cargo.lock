@@ -347,6 +347,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pdxscript"
+version = "0.1.0"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -460,12 +467,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "stellar-script-source"
+version = "0.1.0"
+dependencies = [
+ "pdxscript",
+ "stellar-vfs",
+]
+
+[[package]]
 name = "stellar-sim"
 version = "0.1.0"
 dependencies = [
  "mlua",
+ "pdxscript",
  "stellar-loc",
  "stellar-newgame",
+ "stellar-script-source",
  "stellar-vfs",
  "zip",
 ]
