@@ -1,0 +1,26 @@
+[package]
+name = "stellar-graph"
+version = "0.1.0"
+edition = "2021"
+description = "The modifier dependency graph of stellarstellaris (lua/stellar/graph in Rust): nodes, formulas, cached values, lazy invalidation, deadline classes, the game's modifier tree, its node mirror and economy formulas."
+license = "MIT"
+publish = false
+
+[dependencies]
+
+[dev-dependencies]
+# the oracle: the Lua graph (lua/stellar/graph) run in LuaJIT 2.1, the same build the simulation uses
+mlua = { version = "0.11", features = ["luajit", "vendored"] }
+
+[profile.release]
+debug = 1
+
+[profile.bench]
+debug = 1
+
+# a crate of its own, not a member of any other workspace (integrated later)
+[workspace]
+
+# the simulation's patched LuaJIT (sim/vendor/README.md), so the oracle runs what the sim runs
+[patch.crates-io]
+luajit-src = { path = "../../sim/vendor/luajit-src" }
