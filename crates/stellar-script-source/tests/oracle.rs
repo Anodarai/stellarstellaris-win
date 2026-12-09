@@ -402,6 +402,20 @@ fn whole(random: &mut Random, depth: usize) -> Vec<u8> {
     out
 }
 
+/// Script `i` may only call scripts after it (s3 does not exist): two calls of itself in each
+/// would expand to 2^32 entries, in the Lua and here.
+fn acyclic(mut text: Vec<u8>, i: usize) -> Vec<u8> {
+    for at in 0..text.len().saturating_sub(1) {
+        if text[at] == b's' && (b'0'..=b'3').contains(&text[at + 1]) {
+            let j = (text[at + 1] - b'0') as usize;
+            if j <= i {
+                text[at + 1] = b'0' + (i + 1) as u8;
+            }
+        }
+    }
+    text
+}
+
 /// Random inline scripts, definitions and callers: the expansion (with its origins, errors and the
 /// scripts read), definitions and instances.
 #[test]
@@ -417,7 +431,7 @@ fn fuzz_files() {
         let text = |random: &mut Random| if any { random.text(SCRIPT, 25) } else { whole(random, 0) };
         let mut sources = Vec::new();
         for i in 0..3 {
-            let x = text(&mut random);
+            let x = acyclic(text(&mut random), i);
             put(&game, &format!("common/inline_scripts/s{i}.txt"), &x);
             sources.push(x);
         }
@@ -533,7 +547,6 @@ fn mods_and_overrides() {
     put(&docs, "dlc_load.json", lists[0]);
     FileSystem::new(&docs, &[]).vfs().invalidate(None);
     o.call("open", vec![o.string(game.as_bytes()), o.string(docs.as_bytes())]);
-    plain.call("open", vec![o.string(game.as_bytes())]);
     plain.call("open", vec![plain.string(game.as_bytes()), plain.string(docs.as_bytes())]);
     let (fs, mods, message) = FileSystem::game(&game, Some(&docs));
     assert!(message.is_none() && mods.len() == 2, "{message:?} {mods:?}");
