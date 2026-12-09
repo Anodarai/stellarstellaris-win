@@ -27,8 +27,8 @@ use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
 use windows_sys::Win32::System::Threading::CreateThread;
 
-/// UTF-16 of an ASCII text, NUL-terminated, at compile time.
-const fn wide<const N: usize>(s: &str) -> [u16; N] {
+/// UTF-16 of an ASCII text, NUL-terminated, at compile time (`wide!("text")`).
+const fn wide_of<const N: usize>(s: &str) -> [u16; N] {
     let b = s.as_bytes();
     let mut out = [0u16; N];
     let mut i = 0;
@@ -39,8 +39,16 @@ const fn wide<const N: usize>(s: &str) -> [u16; N] {
     out
 }
 
-static NO_DLL: [u16; 64] = wide("version.dll (StellarStellaris): cannot load stellar-injected.dll\n");
-static NO_START: [u16; 72] = wide("version.dll (StellarStellaris): stellar-injected.dll has no stellar_start\n");
+macro_rules! wide {
+    ($s:expr) => {{
+        const N: usize = $s.len() + 1;
+        const W: [u16; N] = wide_of::<N>($s);
+        &W
+    }};
+}
+
+static NO_DLL: &[u16] = wide!("version.dll (StellarStellaris): cannot load stellar-injected.dll\n");
+static NO_START: &[u16] = wide!("version.dll (StellarStellaris): stellar-injected.dll has no stellar_start\n");
 
 static SELF: AtomicUsize = AtomicUsize::new(0);
 static REAL: AtomicUsize = AtomicUsize::new(0);
