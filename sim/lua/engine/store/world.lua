@@ -170,6 +170,8 @@ end
 -- W.find_stores(root, visit) over a store tree, as engine.world.find_stores over a Lua tree;
 -- returns the top-level entries (their indexes) that held no store
 function W.find_stores(root, visit)
+    -- (a worker reaches this through engine.store.objects without ever attaching this module)
+    if B == nil then attach() end
     local plain = {}
     local function walk(bid, path, key, depth)
         if is_store(bid) then
