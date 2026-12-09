@@ -179,7 +179,7 @@ names the truth).
 | D2 | **Load screen**: stages, progress, the marks (hooks on many functions with ids and trampolines), milestones, our progress bar from the last load's timeline, read hooks | `loading_hook.cpp`, `loading.lua` | 1.8k | offline locate on every exe; the timeline/bar arithmetic as unit tests against recorded event logs; in the game: the log's load section | Sonnet high | D0 |
 | D3 | **Lexer**: the game's `GetTok` in Rust (ids, text, quoted flag, line counter, file state), replace and shadow modes, the token table takeover | `lexer_hook.cpp`, `script/lexer.lua`, `script/loader.lua`, `worker.lua`, token table part of `database_workers.cpp` | 1.9k | differential: every vanilla 4.6.1 script file tokenized by the Rust lexer vs. golden dumps of the Lua lexer (dumped once, before the Lua is deleted); in the game: `lexer.txt shadow` with 0 mismatches, then `replace` with the same `error.log` | Opus (exact semantics, ABI of `CToken`/`CMemoryFile`) | D0; reuses `crates/pdxscript`'s character classes and number scanning where its rules equal the game's (`docs/text_lexer.md` lists the differences: the game's lexer keeps operators, `@` and `[` handling, line counting at `\r`, BOM) |
 | D4 | **Modifier index** | `modifier_index.cpp`, `modifier_index.lua` | 0.4k | offline locate on every exe (the three scans and their result jumps); index unit tests; in the game: lookups count and the same `error.log` | Sonnet high | D0 |
-| D5 | **Databases loop** (serial), **early**, **InitGame steps ahead** | `databases.lua` (serial part ~700), `early.lua`, `init_steps.lua`, hooks in `database_workers.cpp` and `loading_hook.cpp` | 1.6k | offline: the database table read from `SetupDatabases` on every exe (count and names; the GOG PDB names the functions); in the game: the same databases in the same order, the same `error.log` and checksum | Opus (game ABI, order, threads) | D2 |
+| D5 | **Databases loop** (serial), **early**, **InitGame steps ahead** | `databases.lua` (serial part ~700), `early.lua`, `init_steps.lua`, hooks in `database_workers.cpp` and `loading_hook.cpp` | 1.6k | offline: the database table read from `SetupDatabases` on every exe (count and names; the GOG PDB names the functions); in the game: the same databases in the same order, the same `error.log` and checksum | Opus (game ABI, order, threads) | D2; D1 for 4.6 (`CInlineScriptDatabase::CreateInstance` has no 4.6 signature yet) |
 | D6 | **Databases in parallel** (workers, dependency trace with guard pages, serialized shared writers, flag ids) | the rest of `databases.lua`, `database_workers.cpp`, `access_trace.cpp`, `flags.lua` | 1.6k | as D5 plus the trace's learned files; the parallel mode is experimental: port only if the user still wants it, else drop | Opus | D5 |
 | D7 | **Script catalog, docs, census** | `script/catalog.lua`, `script/docs.lua`, `script/native.lua`, `script/memory.lua` | 1.1k | offline: the trigger/effect tables located on every exe; in the game: `cache/script_catalog-<md5>.tsv` identical to the Lua's | Sonnet high | D0 |
 | D8 | **Script shadow**: files read as the game reads them (mods, inline scripts, scripted triggers/effects instantiated) vs. the compiled script | `script/source.lua`, `script/shadow.lua` | 1.5k | offline part: `source` over vanilla + a mod set vs. the Lua's definitions dump; in the game: the shadow's counts equal the Lua's | Sonnet high | D7, **crates/pdxscript** (stream X); may share the sim's VFS and mod loading |
@@ -190,7 +190,8 @@ names the truth).
 | – | Dropped: `dev.lua` (live Lua), `spider.lua` (dev tool; if still wanted, a `stellar-resolve` subcommand reading a memory dump later) | | 0.6k | | | |
 
 D2, D4, D7, D9 and D10 can run in parallel right after D0; D3 too (it touches only the lexer
-files). D5 waits for D2; D8 for D7 and stream X; D11 for G.
+files). D1 should also go first, adding 4.6.1 as a reference build: five functions have no 4.6
+signature (`RESOLVE.md`). D5 waits for D2 (and D1 on 4.6); D8 for D7 and stream X; D11 for G.
 
 ## 5. The core (D0) in detail
 
@@ -263,10 +264,19 @@ instruction, a call in the first 5 bytes, a target that straddles an 8-byte boun
 ### 5.8 Turn tick
 
 `game::locate(image, memory)`: resolve `CGameState::HandleTurnTick`, `CGameApplication::Update`,
-`CInGameIdler::CheckTick`; in `Update`, `c6 05 ?? ?? ?? ?? 00 c6 05 ?? ?? ?? ?? 01` (exactly one)
-gives `g_AllowGetPlayer` and `g_AllowGlobalGameStateAccess`; the first
-`[01001.00] 39 [00...101] ?? ?? ?? ??` after it gives `g_CurrentGameState`; one
-`c6 05 ?? ?? ?? ?? 01` in `CheckTick` must name the same gate. Exactly the Lua's checks.
+`CInGameIdler::CheckTick`. The globals come from `CheckTick`, in every build:
+- the gate `g_AllowGlobalGameStateAccess`: its only *guarded* `c6 05 X 01` (guarded: a
+  `0f b6 [00...101]` movzx read of the same global comes earlier in the function);
+- `g_AllowGetPlayer`: the first guarded `c6 05 Y 00` within 0x80 bytes after the gate's store
+  (there are three guarded stores of 0; both disassemblies have this one first);
+- `g_CurrentGameState`: the target of the first `[01001.00] 8b [00...101]` load, which must be
+  read at least twice in the function.
+
+The Lua's anchor in `Update` (`c6 05 ?? ?? ?? ?? 00 c6 05 ?? ?? ?? ?? 01`, exactly one, then the
+first `[01001.00] 39 [00...101]`) is kept as a cross-check where it still matches (4.5.x: it names
+the same globals). In 4.6.0 and 4.6.1 `Update` no longer opens the gate (0 matches), so the Lua
+cannot hook the turn tick there; this port can. All three globals equal the stellaris project's
+redb labels on every build (`RESOLVE.md`).
 
 `game::start`: install the hook on `HandleTurnTick`. The hook (an `extern "C" fn(gamestate,
 checksums)`): `try_lock` the callbacks (skipped and counted if taken), open the gate (keeping its
@@ -287,3 +297,11 @@ bundle for every function in `functions.tsv`, run `game::locate`, and print one 
 (found / not found, address, round, which alternative), plus the globals. With a PDB, each found
 address is checked against the PDB's names for that function. A summary table per exe goes into
 `crates/stellar-injected/RESOLVE.md`.
+
+Result: 72/72 on 4.5.x GOG (GOG 4.5.2: 72 right by its PDB), 71/72 on 4.5.x Steam, 67/72 on 4.6.x;
+346 addresses agree with redb, 0 disagree. The five functions missing on 4.6
+(`CEffect::~CEffect`, `CEventManager::GetNameSpace`, `CHashTable<CString,CNameSpace,...>::Find`,
+`CInlineScriptDatabase::CreateInstance`, `CEffectDatabase::PostValidate`) need signatures from a 4.6
+reference build: D1 can generate them from the functions redb names in 4.6.1.
+`CInlineScriptDatabase::CreateInstance` is the one a live feature needs (`early`, D5), so D1 comes
+before D5 for 4.6. How to try the core in the game: `INSTALL.md`.
