@@ -3,12 +3,14 @@
 //! `register` call to [`register`].
 
 pub mod countdown;
+pub mod high_water_mark;
 pub mod scriptstate;
 pub mod yearly_cleanup;
 
 /// Every ported part, registered.
 pub fn register(r: &mut crate::port::Registry) {
     countdown::register(r);
+    high_water_mark::register(r);
     scriptstate::register(r);
     yearly_cleanup::register(r);
 }

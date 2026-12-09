@@ -124,6 +124,8 @@ local function init()
     economy.POP_BULK = tonumber(define("NPop", "POP_BULK_UNIT_SIZE")) or economy.POP_BULK
     economy.DEFICIT_CATEGORY = define("NEconomy", "COLONY_DEFICIT_ECONOMIC_CATEGORY") or "planet_resource_deficit"
     economy.TRADE_POLICY_CATEGORY = define("NEconomy", "TRADE_POLICY_ECONOMIC_CATEGORY") or "trade_policy"
+    economy.HWM_MONTHS = tonumber(define("NEconomy", "HIGH_WATER_MARK_MONTHS")) or 12
+    economy.HWM_HISTORY = tonumber(define("NEconomy", "HIGH_WATER_MARK_HISTORY")) or 2
     economy.categories, economy.resources, economy.resource_set = cats, resources, resource_set
 end
 economy.init = init
@@ -553,6 +555,14 @@ function economy.capacity(country, r)
     return max + (m.country_resource_max_add or 0) + (m["country_resource_max_" .. r .. "_add"] or 0)
 end
 
+-- the income high water mark at the month's end (sim/src/engine/high_water_mark.rs; no Lua twin)
+-- (resolved at the first month: economy.lua also loads where the Rust parts are not registered)
+local hwm_part
+local function high_water_mark(...)
+    hwm_part = hwm_part or require("engine.rust").part("economy.high_water_mark")
+    return hwm_part(...)
+end
+
 function economy.monthly()
     local before = economy.before_growth
     economy.before_growth = false
@@ -578,6 +588,10 @@ function economy.monthly()
                     world.set(stock, r, math.floor(new * 100000 + 0.5) / 100000)
                 end
             end
+        end
+        -- CResourceHighWaterMark::Update, after the month is applied (the Rust part)
+        if budgets[country] and c then
+            high_water_mark(country, budgets[country].income, resources, economy.HWM_MONTHS, economy.HWM_HISTORY)
         end
     end
     economy.last_month = budgets

@@ -554,6 +554,13 @@ field with a later save of the same game.
   empires six systems the game leaves unowned (`HasUpgradedPrimaryStarbase` the same). 41,571
   fields differ (from 47,918); `ai.strategy.value` 5,193 to 558, the strategies missing on our
   side 634 to 0; the month's strategy pass 9.1 s to 4.9 s over the 180 days.
+- **The income high water mark** (`economy.high_water_mark`, `sim/src/engine/high_water_mark.rs`,
+  Rust with no Lua twin, called from `economy.monthly` after the stockpiles):
+  `CResourceHighWaterMark::Update` keeps each country's highest month income per resource over
+  `RESOURCE_HIGH_WATER_MARK_MONTHS` (12) and a `history` of `..._HISTORY` (2) months. We never
+  updated it before. Now 40,752 fields differ (from 41,571), and the block's shape matches the
+  game's, but its values follow our month budget, which runs low: country 0's alloys income is 5,
+  the game's 12.42.
 - **What is left there:** 1,980 of `highest_intel_level`'s 4,020 are the two dormant marauders'
   alternating cache (complete sensor), out of phase because the port runs the game's load pass and
   these autosaves come from one unbroken game (the headless runs the port was checked against
