@@ -427,9 +427,55 @@ Branch `rust-port` (local only, never pushed) collects the finished parts.
 | shared sort (`crates/stellar-luasort`) | coordinator, on `rust-port` | done: LuaJIT's `table.sort`, moved out of G and newgame; both crates' oracles still identical with it |
 | X2 script source (`crates/stellar-script-source`, `crates/stellar-vfs`) | `claude/unruffled-snyder-73f6eb`, merged | done: `lua/stellar/script/source.lua` in Rust, 0 differences on vanilla, 15 launcher mods and 113 workshop mods; 4.5x faster on vanilla (1.23 s against 5.60 s). `sim/src/vfs.rs` now re-exports `stellar-vfs`. Not wired: the ~85 Lua callers (its README lists them) |
 
-None of the crates is used by the sim, the renderer or the DLL yet, and there is no Cargo workspace:
+Of the crates, the sim uses `stellar-loc`, `stellar-newgame` and `stellar-luasort` so far. There is no Cargo workspace:
 each crate has its own target directory, and `pdxscript` and `stellar-graph` declare an empty
 `[workspace]` to strip when they join one.
 
 Known before the port, not caused by it: `vfs::tests::mounts_override_replace_and_sort` fails on
 Windows (it writes `A.txt` and `a.txt`, one file there).
+
+## 7. Parity with the official game
+
+Once the port is done, the work moves on to parity with the game itself, measured with
+`sim/examples/diff.rs`: it loads one of the game's saves, runs N days and compares the world field by
+field with a later save of the same game.
+
+**Baseline, 2026-12-09 (`rust-port` at `638c177`):**
+- **Input:** `humanorder4`, `autosave_2200.07.01.sav` run 180 days against the game's
+  `autosave_2201.01.01.sav`. The command, from `sim` (in PowerShell, with `CARGO_TARGET_DIR` and
+  `STELLARIS_DIR` set as in 5.6):
+  `cargo_msvc.cmd run --release -j 1 --example diff -- <2200.07.01.sav> <2201.01.01.sav> 25`.
+- **Caveats:** the saves were written by 4.6.0, while the game files read are 4.6.2's. The player's
+  orders between the two saves are not in them, so the player's country drifts on its own.
+- **Result:** 1,868,531 fields equal and 48,353 differ (**97.5%**) in the 41 stores; 180 days in
+  101.9 s, no phase errors. The random stream drew 7,895,982 times; the game drew 7,955,579 (the
+  second save's position less the first's), 0.75% more.
+- **Exact:** 22 stores, among them ambient objects, buildings, districts, megastructures, sectors,
+  species, zones and patron relations, plus deposits, planets and construction queues at 99.9%.
+- **Worst stores:**
+
+  | Store | Equal | Most frequent differences |
+  |---|---|---|
+  | `construction.item_mgr.items` | 69.4% | items the game started or finished and we did not (8 only here, 25 only there) |
+  | `colony` | 84.7% | monthly growth data, `employable_pops`, `pop_jobs` |
+  | `pop_groups` | 89.0% | `ethos.pops`, `crime`, `housing_usage` / `month_start_size` |
+  | `situations` | 90.7% | |
+  | `fleet` | 92.8% | `movement_manager.last_ftl_jump`, path nodes (65 fleets only here, 25 only there) |
+  | `pop_jobs` | 93.7% | `bonus_workforce`, `workforce`, `workforce_limit` |
+  | `ships` | 94.5% | rotation, heading and target coordinates |
+  | `country` | 97.5% | `ai.strategy.value`, `highest_intel_level`, `sensor_range_fleets`, `hyperlane_systems` |
+  | `ship_design` | 100% of shared fields | 839 designs only here (the AI makes designs the game does not keep) |
+  | `leaders` | 99.1% | 71 only here |
+
+- **What the run reports as missing:**
+  - **Phases not modelled:** `daily.modifiers_1`, `daily.modifiers_2`, `daily.leaders`, `yearly.cleanup`.
+  - **Effects not applied:** `set_owner` (72).
+  - **Reads the save does not answer:** `modifier` 949, `leader.has_valid_civic` 576, `planet.owner`
+    500, `country.leader_class` 216, `leader.has_origin`, `country.is_ruler`, `leader.has_owner` (72 each).
+  - **Not modelled:** technology completion and the AI's next pick, special project completion,
+    leader level-ups (no traits offered), colony ship construction.
+  - **Errors:** `engine/script/creation.lua:850`, "'struct 191' cannot be indexed with 'number'"
+    (twice).
+
+Full output: `%TEMP%\claude\s\514179008104\scratchpad\parity_diff_180.txt` (not kept; rerun at
+`638c177` to reproduce). A 4.6.2 baseline needs two saves of one 4.6.2 game.
