@@ -32,6 +32,8 @@ pub mod engine;
 pub mod fixed;
 pub mod frametime;
 pub mod loc;
+pub mod newgame;
+pub mod newgame_galaxy;
 pub mod modcheck;
 pub mod port;
 pub mod preempt;
