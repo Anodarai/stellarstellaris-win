@@ -1,0 +1,31 @@
+[package]
+name = "stellar-script-source"
+version = "0.1.0"
+edition = "2021"
+description = "The game's script files as the game reads them (the port of lua/stellar/script/source.lua): mods over the game, inline scripts expanded, scripted triggers, effects and values instantiated. See README.md."
+license = "MIT"
+publish = false
+
+[dependencies]
+pdxscript = { path = "../pdxscript" }
+stellar-vfs = { path = "../stellar-vfs" }
+
+[dev-dependencies]
+# the oracle: source.lua, which this crate replaces, run in LuaJIT as the simulation runs it
+# (removed with the Lua)
+mlua = { version = "0.11", features = ["luajit", "vendored"] }
+stellar-vfs = { path = "../stellar-vfs", features = ["lua"] }
+
+[profile.release]
+debug = 1
+
+# the oracle compares megabytes: unoptimised tests are too slow
+[profile.test]
+opt-level = 2
+
+# a crate of its own, not a member of any other workspace (integrated later)
+[workspace]
+
+# the simulation's patched LuaJIT (sim/vendor/README.md), so the oracle runs what the sim runs
+[patch.crates-io]
+luajit-src = { path = "../../sim/vendor/luajit-src" }

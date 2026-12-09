@@ -453,9 +453,17 @@ name = "stellar-sim"
 version = "0.1.0"
 dependencies = [
  "mlua",
- "notify",
  "stellar-loc",
+ "stellar-vfs",
  "zip",
+]
+
+[[package]]
+name = "stellar-vfs"
+version = "0.1.0"
+dependencies = [
+ "mlua",
+ "notify",
 ]
 
 [[package]]
