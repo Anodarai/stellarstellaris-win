@@ -485,12 +485,20 @@ function economy.contributions(country)
 end
 
 -- economy.balance(country) -> { [res] = income - expenses } of its budget
+-- The sums go in a fixed order: income then expenses, the categories by name. (In pairs order a
+-- resource's sum depended on LuaJIT's string hash seed, random per process: two runs of one build
+-- could end a month a last digit apart, docs/frame_timing.md.)
+local SIDES = { { "income", 1 }, { "expenses", -1 } }
 function economy.balance(country)
     local b = economy.budget(country)
     local balance = {}
-    for side, sign in pairs({ income = 1, expenses = -1 }) do
-        for _, res in pairs(b[side]) do
-            for r, v in pairs(res) do
+    for _, s in ipairs(SIDES) do
+        local side, sign = s[1], s[2]
+        local cats = {}
+        for cat in pairs(b[side]) do cats[#cats + 1] = cat end
+        table.sort(cats)
+        for _, cat in ipairs(cats) do
+            for r, v in pairs(b[side][cat]) do
                 balance[r] = (balance[r] or 0) + sign * v
             end
         end

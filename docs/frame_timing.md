@@ -346,10 +346,11 @@ asks for 24 at 120 FPS.
 counts after every change here (723,928 fields equal, 12,466 differ, 4,723,614 draws). A 35-day run
 cut into pieces (about 1,800 yields) ends with the same save as one run whole, byte for byte, or
 with one value different, a country's alloys stockpile, `148.21831` in one and `148.21832` in the
-other: two whole runs of the same build differ in that value as well. The engine adds some doubles
-in an order that changes from run to run (where is not found yet: a `pairs` over a table whose
-order follows addresses, or LuaJIT's string hash seed, would do it); it is the engine's own
-difference, not the pieces'.
+other: two whole runs of the same build differ in that value as well. The engine added some doubles
+in an order that changed from run to run; it was the engine's own difference, not the pieces'.
+Found later (docs/rust_port.md section 5.8): `economy.balance` and the trade policy's net trade
+summed the budget's categories in `pairs` order, which follows LuaJIT's string hash seed, random
+per process. Both now sum the categories by name; 40 days over a month then end identical.
 
 ## 6. What is left over the time
 
