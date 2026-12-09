@@ -1,7 +1,9 @@
 //! The Rust side of the oracle: the same dumps as dump.lua.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Write;
+use std::rc::Rc;
 
 use pdxscript::ast::{self, Math, Node, NodeKind, ValueType};
 use pdxscript::{lexer, math, reader, versions, Block, Entry, Token, Value};
@@ -171,6 +173,7 @@ pub fn read(
     name: &str,
     with_lookup: bool,
     with_globals: bool,
+    with_callback: bool,
 ) -> Vec<u8> {
     let globals: HashMap<Vec<u8>, reader::Token> = [("g", "7"), ("text", "abc"), ("@x", "1")]
         .into_iter()
@@ -179,6 +182,21 @@ pub fn read(
             (k.into(), t)
         })
         .collect();
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let record = calls.clone();
+    // the inline_script callback: records the statement, and reads its block when it opens one
+    let callback = move |st: &reader::Statement, r: &mut reader::Reader<'_>| {
+        let mut out = Vec::new();
+        write!(out, "\nI {}", r.line()).unwrap();
+        rtok(&mut out, Some(&st.key));
+        rtok(&mut out, st.value.as_ref());
+        record.borrow_mut().extend_from_slice(&out);
+        if st.value.as_ref().is_some_and(|v| v.id == Some(lexer::id::OPEN) && !v.quoted) {
+            let block = r.block();
+            rblock(&mut record.borrow_mut(), &block);
+        }
+        write!(record.borrow_mut(), "\ne {}", r.line()).unwrap();
+    };
     let r = reader::read(
         text,
         reader::Profile::of(version),
@@ -186,6 +204,7 @@ pub fn read(
             name,
             lookup: lookup(with_lookup),
             globals: with_globals.then_some(&globals),
+            inline_script: with_callback.then_some(&callback as &reader::InlineScript),
         },
     );
     let mut out = Vec::new();
@@ -203,6 +222,7 @@ pub fn read(
         s(&mut out, &bug.message);
     }
     write!(out, "\ninline {}", r.inline_scripts).unwrap();
+    out.extend_from_slice(&calls.borrow());
     out
 }
 

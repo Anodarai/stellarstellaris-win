@@ -148,9 +148,19 @@ pub struct Options<'a> {
     pub lookup: Option<Lookup<'a>>,
     /// scripted variables of other files (name without `@` -> value)
     pub globals: Option<&'a HashMap<Vec<u8>, Token>>,
+    /// `options.inline_script`: called for each `inline_script` statement (3.x on), which is
+    /// otherwise counted and read as nothing. Of an `inline_script = {`, only the `{` has been
+    /// read: the callback reads the block ([`Reader::block`]), or its statements are read as those
+    /// of the block around it. (`Fn`: a block it reads may hold another.)
+    pub inline_script: Option<&'a InlineScript>,
 }
 
-struct Reader<'a> {
+/// [`Options::inline_script`]'s callback.
+pub type InlineScript = dyn for<'r> Fn(&Statement, &mut Reader<'r>);
+
+/// The reader in the middle of a text, as [`Options::inline_script`]'s callback sees it.
+pub struct Reader<'a> {
+    inline_script: Option<&'a InlineScript>,
     lex: Lexer<'a>,
     profile: Profile,
     name: &'a str,
@@ -395,9 +405,29 @@ impl Reader<'_> {
         Some(stmt)
     }
 
+    /// `reader:block(t)`: the statements from here to a `}` or the end, the `}` read.
+    pub fn block(&mut self) -> Vec<Statement> {
+        self.blocks()
+    }
+
+    /// The line the lexer is at.
+    pub fn line(&self) -> i64 {
+        self.lex.line
+    }
+
+    /// A message for the log, with the location as the version writes it.
+    pub fn message(&mut self, message: impl Into<Vec<u8>>) {
+        self.log(message.into());
+    }
+
+    /// The value of a variable (name without `@`): this text's, then [`Options::globals`].
+    pub fn variable(&self, name: &[u8]) -> Option<&Token> {
+        variable(&self.locals, self.globals, name)
+    }
+
     /// CPersistent::Read: the statements to a `}` or the end, every block read into its statement.
     /// (With a stack rather than by recursion: any depth.)
-    fn blocks(&mut self) {
+    fn blocks(&mut self) -> Vec<Statement> {
         // the statements of the open blocks, outermost first
         let mut open: Vec<Vec<Statement>> = vec![Vec::new()];
         'blocks: loop {
@@ -416,6 +446,9 @@ impl Reader<'_> {
                     && stmt.op.is_some()
                 {
                     self.out.inline_scripts += 1;
+                    if let Some(callback) = self.inline_script {
+                        callback(&stmt, self);
+                    }
                     continue;
                 }
                 let is_open = |t: &Option<Token>| {
@@ -447,10 +480,7 @@ impl Reader<'_> {
             let done = open.pop().expect("open");
             match open.last_mut() {
                 Some(parent) => parent.last_mut().expect("its statement").block = Some(done),
-                None => {
-                    self.out.statements = done;
-                    return;
-                }
+                None => return done,
             }
         }
     }
@@ -459,6 +489,7 @@ impl Reader<'_> {
 /// `pdxreader.read(text, profile, options)`.
 pub fn read<'a>(text: &'a [u8], profile: Profile, options: Options<'a>) -> Reading {
     let mut r = Reader {
+        inline_script: options.inline_script,
         lex: Lexer::new(text, profile.lexer.clone(), options.lookup),
         profile,
         name: options.name,
@@ -468,6 +499,7 @@ pub fn read<'a>(text: &'a [u8], profile: Profile, options: Options<'a>) -> Readi
         stop: false,
         out: Reading::default(),
     };
-    r.blocks();
+    let statements = r.blocks();
+    r.out.statements = statements;
     r.out
 }

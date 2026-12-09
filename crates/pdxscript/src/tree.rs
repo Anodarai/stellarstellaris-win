@@ -549,6 +549,14 @@ impl Arena {
         self.open.len()
     }
 
+    /// The block the next entry goes into and its index there.
+    pub fn next_position(&self) -> (usize, usize) {
+        match self.open.last() {
+            Some(o) => (o.block as usize, self.scratch.len() - o.from),
+            None => (0, self.scratch.len()),
+        }
+    }
+
     /// The innermost open block and whether it is a condition's.
     pub fn current(&self) -> Option<(&RawBlock, bool)> {
         self.open.last().map(|o| (&self.blocks[o.block as usize], o.condition))
@@ -664,6 +672,12 @@ impl Builder {
         let mut b = Builder::new();
         b.name = name.to_string();
         b
+    }
+
+    /// Where the next entry goes: the [`Block::id`] it will have and the entry's index in that
+    /// block (for what is kept beside the tree, entry by entry).
+    pub fn next_position(&self) -> (usize, usize) {
+        self.arena.next_position()
     }
 
     /// The line of the braces (`{`, `}`, `[[`, `]`) opened and closed from now on.

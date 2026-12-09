@@ -215,7 +215,7 @@ fn fuzz_reader() {
     for i in 0..n {
         let text = random.text(SCRIPT, 30);
         let version = VERSIONS[i % VERSIONS.len()];
-        for (lookup, globals) in [(false, false), (true, true)] {
+        for (lookup, globals, callback) in [(false, false, false), (true, true, false), (false, true, true)] {
             let lua = o.one(
                 "read",
                 [
@@ -224,15 +224,16 @@ fn fuzz_reader() {
                     o.text(b"f.txt"),
                     Value::Boolean(lookup),
                     Value::Boolean(globals),
+                    Value::Boolean(callback),
                 ],
             );
-            let rust = dump::read(&text, version, "f.txt", lookup, globals);
+            let rust = dump::read(&text, version, "f.txt", lookup, globals, callback);
             failures.check(&lua, &rust, || {
                 format!("case {i} {version:?} lookup {lookup}: {:?}", String::from_utf8_lossy(&text))
             });
         }
     }
-    println!("fuzz reader: {n} texts x 2, {} differences", failures.count);
+    println!("fuzz reader: {n} texts x 3 (one with the inline_script callback), {} differences", failures.count);
     failures.assert("reader");
 }
 
@@ -368,7 +369,14 @@ fn compare(o: &Oracle, text: &[u8], name: &str, all: bool, f: &mut Failures, c: 
             "read",
             [o.text(text), Value::Nil, o.text(name.as_bytes()), Value::Boolean(false), Value::Boolean(false)],
         );
-        f.check(&lua, &dump::read(text, None, name, false, false), || format!("{name}: reader"));
+        f.check(&lua, &dump::read(text, None, name, false, false, false), || format!("{name}: reader"));
+        if text.windows(13).any(|w| w.eq_ignore_ascii_case(b"inline_script")) {
+            let lua = o.one(
+                "read",
+                [o.text(text), Value::Nil, o.text(name.as_bytes()), Value::Boolean(false), Value::Boolean(false), Value::Boolean(true)],
+            );
+            f.check(&lua, &dump::read(text, None, name, false, false, true), || format!("{name}: reader callback"));
+        }
         if std::str::from_utf8(text).is_ok() {
             let lua = o.one(
                 "ast",
@@ -409,7 +417,7 @@ fn game_files() {
                     "read",
                     [o.text(&text), o.text(version.as_bytes()), o.text(name.as_bytes()), Value::Boolean(false), Value::Boolean(false)],
                 );
-                failures.check(&lua, &dump::read(&text, Some(version), &name, false, false), || {
+                failures.check(&lua, &dump::read(&text, Some(version), &name, false, false, false), || {
                     format!("{name}: reader {version}")
                 });
                 if std::str::from_utf8(&text).is_ok() {

@@ -169,15 +169,30 @@ end
 
 local GLOBALS = { g = "7", text = "abc", ["@x"] = "1" }
 
-function M.read(text, version, name, with_lookup, with_globals)
+function M.read(text, version, name, with_lookup, with_globals, with_callback)
     local profile = pdxreader.profile(version)
+    local calls, calls_done = sink()
+    -- the inline_script callback: records the statement, and reads its block when it opens one
+    local function callback(st, reader)
+        calls("\nI " .. reader.lex.line)
+        rtok(calls, st.key)
+        rtok(calls, st.value)
+        if st.value and st.value.id == 3 and not st.value.quoted then
+            local t = {}
+            reader:block(t)
+            rblock(calls, t)
+        end
+        calls("\ne " .. reader.lex.line)
+    end
     local ok, r = pcall(pdxreader.read, text, profile, { name = name,
-        lookup = with_lookup and lookup or nil, globals = with_globals and GLOBALS or nil })
+        lookup = with_lookup and lookup or nil, globals = with_globals and GLOBALS or nil,
+        inline_script = with_callback and callback or nil })
     if not ok then
         return "RAISED " .. tostring(r)
     end
     local put, done = sink()
     dump_reading(put, r)
+    put(calls_done())
     return done()
 end
 

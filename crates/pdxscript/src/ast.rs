@@ -1053,7 +1053,7 @@ pub fn parse<'a>(text: &'a [u8], options: &Options<'a>) -> Ast<'a> {
         reader::read(
             text,
             profile.clone(),
-            reader::Options { name: options.name, lookup: options.lookup, globals: None },
+            reader::Options { name: options.name, lookup: options.lookup, globals: None, inline_script: None },
         )
     });
     let mut list = diags.list;
