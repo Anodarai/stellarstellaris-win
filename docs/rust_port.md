@@ -394,9 +394,20 @@ session's decision.
 
 ## 6. Status
 
+Branch `rust-port` (local only, never pushed) collects the finished parts.
+
 | Part | Session / branch | State |
 |---|---|---|
-| P platform and world | `claude/rust-port-platform-a7719c` | done: world API (`sim/src/world`, `tests/world_api.rs`), switch (`sim/src/port`, `engine/rust.lua`), parity gate with goldens (`examples/parity.rs`), slicing for Rust parts, countdowns in Rust (40 days identical); the Lua twin kept until the store world is the default (5.9) |
-| X pdxscript | wave 1 | started |
-| D in-game DLL (design, core) | wave 1 | started |
-| G modifier graph (`crates/stellar-graph`) | wave 1 (started early: self-contained) | started |
+| P platform and world | `claude/rust-port-platform-a7719c`, merged | done: world API (`sim/src/world`, `tests/world_api.rs`), switch (`sim/src/port`, `engine/rust.lua`), parity gate with goldens (`examples/parity.rs`), slicing for Rust parts, countdowns in Rust (40 days identical); the Lua twin kept until the store world is the default (5.9) |
+| X pdxscript (`crates/pdxscript`) | `claude/rust-port-pdxscript-4e87d0`, merged | done: 0 differences from the Lua on fuzz, 5,008 game files (60.6 MB) and 18 saves (2.1 GB); 13-26x faster. Not ported: the reader's `inline_script` callback (X2 takes it) |
+| G modifier graph (`crates/stellar-graph`) | `claude/rust-port-graph-8d0e91`, merged | done: bit-identical to LuaJIT in 4 oracles (23M values), the same 46,918 modifier types on 4.6.1, faster on every bench phase. Its `set_yield` blocks inside a callback; the sim's Rust parts stop by returning (5.5), so wiring it needs steps or a thread of its own |
+| L localisation (`crates/stellar-loc`) | coordinator, `rust-port-loc`, merged | done: 0 differences on 155,266 keys, every format and 87,914 save names; 0.055 s against 0.30 s to load |
+| newgame geometry (`crates/stellar-newgame`) | coordinator, `rust-port-newgame-geom`, merged | done: `triangle.lua` and `delaunay.lua`, 0 differences on 52 point sets, relax bit for bit; `luasort.rs` is LuaJIT's `table.sort` (G has a copy too: move both to one shared crate) |
+| D in-game DLL | `claude/rust-port-dll-b79f83` | running (resumed twice after usage limits) |
+
+None of the crates is used by the sim, the renderer or the DLL yet, and there is no Cargo workspace:
+each crate has its own target directory, and `pdxscript` and `stellar-graph` declare an empty
+`[workspace]` to strip when they join one.
+
+Known before the port, not caused by it: `vfs::tests::mounts_override_replace_and_sort` fails on
+Windows (it writes `A.txt` and `a.txt`, one file there).
