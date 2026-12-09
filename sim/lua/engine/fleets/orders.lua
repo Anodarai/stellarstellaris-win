@@ -719,7 +719,7 @@ local function home_starbase(fid)
     local col = c and tonumber(world.field(c, "capital"))
     local pid = col and (world.colony_planet[col] or col)
     local p = pid and world.object("planet", pid)
-    local sys = p and tonumber(world.field(world.field(p, "coordinate"), "origin"))
+    local sys = p and tonumber(world.field(world.field(p, "coordinate"), "origin")) or world.colony_system(col)
     local g = sys and world.object("galactic_object", sys)
     return g and tonumber(world.list(world.field(g, "starbases"))[1]) or nil
 end

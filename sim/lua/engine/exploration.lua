@@ -282,13 +282,13 @@ local function system_colonies(sid)
     end
     return n
 end
+-- CGalacticObject::HasUpgradedPrimaryStarbase: the primary starbase (_Starbases[0]) only
 local function upgraded_starbase(sid)
-    for _, sb in ipairs(world.list(world.field(world.object("system", sid), "starbases"))) do
-        local b = world.object("starbase", tonumber(sb))
-        if b then
-            local level = unq(world.field(b, "level"))
-            return level ~= nil and level ~= "starbase_level_outpost"
-        end
+    local sb = world.list(world.field(world.object("system", sid), "starbases"))[1]
+    local b = sb and world.object("starbase", tonumber(sb))
+    if b then
+        local level = unq(world.field(b, "level"))
+        return level ~= nil and level ~= "starbase_level_outpost"
     end
     return false
 end
@@ -298,8 +298,9 @@ local function planet_system(pid)
     local p = pid and world.object("planet", pid)
     return p and num(world.path(p, "coordinate", "origin"))
 end
+-- (a planet's, or an arkship's ship's: world.colony_system)
 local function colony_system(cid)
-    return planet_system(cid and world.colony_planet[cid])
+    return planet_system(cid and world.colony_planet[cid]) or (cid and world.colony_system(cid))
 end
 local function fleet_system(f)
     return f and num(world.path(f, "movement_manager", "coordinate", "origin"))

@@ -739,6 +739,24 @@ function world.all(kind)
     return world.ids[world.KINDS[kind] or kind] or {}
 end
 
+-- world.colony_system(cid) -> the system of the colony's carrier (`carrier = { type reference }`: a
+-- planet, or an arkship's ship), from the carrier's coordinate; the planet by its `colony` field when
+-- the colony has no carrier block
+function world.colony_system(cid)
+    if not cid then return nil end
+    local col = world.object("colony", cid)
+    local carrier = col and world.field(col, "carrier")
+    local o
+    if type(carrier) == "table" then
+        local t, r = world.field(carrier, "type"), tonumber(world.field(carrier, "reference"))
+        if (t == "planet" or t == "ship") and r then o = world.object(t, r) end
+    else
+        local pid = world.colony_planet and world.colony_planet[cid]
+        o = pid and world.object("planet", pid)
+    end
+    return o and tonumber(world.path(o, "coordinate", "origin"))
+end
+
 -- the relations the script layer walks, from the objects' own fields
 function world.index()
     world.planets_of, world.pop_groups_of, world.leaders_of = {}, {}, {}
@@ -790,15 +808,16 @@ function world.index()
             end
         end
     end
+    -- a system's owner is its primary starbase's (CGalacticObject::CalcOwner: _Starbases[0]; in 4.6
+    -- the slot stays first when empty, `starbases = { 4294967295 <an arkship's> }`)
     for _, sid in ipairs(world.all("system")) do
         slice.tick("world.lua:675")
-        for _, sb in ipairs(world.list(world.field(world.object("system", sid), "starbases"))) do
-            local station = tonumber(world.field(world.object("starbase", tonumber(sb)), "station"))
-            local fleet = station and tonumber(world.field(world.object("ship", station), "fleet"))
-            local owner = fleet and world.fleet_owner[fleet]
-            if owner and world.system_owner[sid] == nil then
-                world.system_owner[sid] = owner
-            end
+        local sb = world.list(world.field(world.object("system", sid), "starbases"))[1]
+        local station = sb and tonumber(world.field(world.object("starbase", tonumber(sb)), "station"))
+        local fleet = station and tonumber(world.field(world.object("ship", station), "fleet"))
+        local owner = fleet and world.fleet_owner[fleet]
+        if owner then
+            world.system_owner[sid] = owner
         end
     end
 end

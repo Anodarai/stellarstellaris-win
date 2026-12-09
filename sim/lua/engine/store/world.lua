@@ -566,6 +566,24 @@ function W.write()
     return S.write(W.root)
 end
 
+-- W.colony_system(cid) -> the system of the colony's carrier (`carrier = { type reference }`: a
+-- planet, or an arkship's ship), from the carrier's coordinate; the planet by its `colony` field when
+-- the colony has no carrier block
+function W.colony_system(cid)
+    if not cid then return nil end
+    local col = W.object("colony", cid)
+    local carrier = col and W.field(col, "carrier")
+    local o
+    if W.is_block(carrier) then
+        local t, r = W.field(carrier, "type"), tonumber(W.field(carrier, "reference"))
+        if (t == "planet" or t == "ship") and r then o = W.object(t, r) end
+    else
+        local pid = W.colony_planet and W.colony_planet[cid]
+        o = pid and W.object("planet", pid)
+    end
+    return o and tonumber(W.path(o, "coordinate", "origin"))
+end
+
 -- the relations the script layer walks (engine.world.index over the store)
 function W.index()
     W.planets_of, W.pop_groups_of, W.leaders_of = {}, {}, {}
@@ -599,13 +617,14 @@ function W.index()
             if fleet then W.fleet_owner[fleet] = cid end
         end
     end
+    -- a system's owner is its primary starbase's (CGalacticObject::CalcOwner: _Starbases[0]; in 4.6
+    -- the slot stays first when empty, `starbases = { 4294967295 <an arkship's> }`)
     for _, sid_ in ipairs(W.all("system")) do
-        for _, sb in ipairs(W.list(W.field(W.object("system", sid_), "starbases"))) do
-            local station = tonumber(W.field(W.object("starbase", tonumber(sb)), "station"))
-            local fleet = station and tonumber(W.field(W.object("ship", station), "fleet"))
-            local owner = fleet and W.fleet_owner[fleet]
-            if owner and W.system_owner[sid_] == nil then W.system_owner[sid_] = owner end
-        end
+        local sb = W.list(W.field(W.object("system", sid_), "starbases"))[1]
+        local station = sb and tonumber(W.field(W.object("starbase", tonumber(sb)), "station"))
+        local fleet = station and tonumber(W.field(W.object("ship", station), "fleet"))
+        local owner = fleet and W.fleet_owner[fleet]
+        if owner then W.system_owner[sid_] = owner end
     end
 end
 

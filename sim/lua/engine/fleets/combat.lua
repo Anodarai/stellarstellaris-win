@@ -880,7 +880,7 @@ function combat.emergency_ftl(fid)
     local pid = col and (world.colony_planet and world.colony_planet[col] or col)
     local p = pid and world.object("planet", pid)
     local pc = p and world.field(p, "coordinate")
-    local sys = type(pc) == "table" and num(world.field(pc, "origin"))
+    local sys = type(pc) == "table" and num(world.field(pc, "origin")) or world.colony_system(col)
     local movement = require("engine.fleets.movement")
     if sys then
         movement.teleport(fid, { x = 0, y = 0, z = 0, origin = sys })

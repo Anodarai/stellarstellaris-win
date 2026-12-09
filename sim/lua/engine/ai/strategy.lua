@@ -321,11 +321,13 @@ local function surveyed_set(c)
     return A
 end
 
--- the capital's system: _Capital (a colony) -> its carrier (the planet) -> the planet's system
+-- the capital's system: _Capital (a colony) -> its carrier (the planet, or an arkship's ship) -> its
+-- system
 local function capital_system(c)
     local col = tonumber(world.field(c, "capital"))
     local pid = col and world.colony_planet[col]
-    return pid and galaxy().system_of[pid]
+    if pid then return galaxy().system_of[pid] end
+    return world.colony_system(col)
 end
 
 local function usable_bypasses(c)

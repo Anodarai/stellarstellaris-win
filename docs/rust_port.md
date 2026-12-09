@@ -544,6 +544,21 @@ field with a later save of the same game.
   only the game's; the 5 left belong to ships that exist only on our side). The fields counted are
   unchanged (1,868,614 / 47,918). `ClearInvalidFleetDesigns`, the phase's other call, is not
   modelled yet: 3 templates only here, 3 only there.
+- **Arkship capitals and primary starbases** (4.6's nomad origins): a capital colony carried by a
+  ship (`carrier = { type = ship reference = 6 }`, `pc_ark`) had no system, so five countries'
+  EXPLORE lists (AI strategy type 2) all had value 1 (no path from the capital).
+  `world.colony_system` now follows the colony's carrier (planet or ship); the strategy, exploration,
+  return, retreat and upgrade lookups use it. And a system's owner is its primary starbase's
+  (`CGalacticObject::CalcOwner`: `_Starbases[0]`), which 4.6 keeps first even when empty
+  (`starbases = { 4294967295 <an arkship's> }`); the index took any starbase, giving the arkship
+  empires six systems the game leaves unowned (`HasUpgradedPrimaryStarbase` the same). 41,571
+  fields differ (from 47,918); `ai.strategy.value` 5,193 to 558, the strategies missing on our
+  side 634 to 0; the month's strategy pass 9.1 s to 4.9 s over the 180 days.
+- **What is left there:** 1,980 of `highest_intel_level`'s 4,020 are the two dormant marauders'
+  alternating cache (complete sensor), out of phase because the port runs the game's load pass and
+  these autosaves come from one unbroken game (the headless runs the port was checked against
+  loaded their save, so the pass belongs there). `sensor_range_fleets` follows fleet ids;
+  `hyperlane_systems` (741) is mostly two fallen empires whose known lanes grew in the game.
 
 Full output: `%TEMP%\claude\s\514179008104\scratchpad\parity_diff_180.txt` (not kept; rerun at
 `638c177` to reproduce). A 4.6.2 baseline needs two saves of one 4.6.2 game.

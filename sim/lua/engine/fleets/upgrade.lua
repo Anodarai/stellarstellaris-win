@@ -114,7 +114,7 @@ function upgrade.shipyard(fid)
     local col = c and ref(world.field(c, "capital"))
     local pid = col and world.colony_planet and world.colony_planet[col]
     local p = pid and world.object("planet", pid)
-    return yard(p and tonumber(world.path(p, "coordinate", "origin")))
+    return yard(p and tonumber(world.path(p, "coordinate", "origin")) or world.colony_system(col))
 end
 
 -- CFleetUpgradeDesignCommand::IsValid's keys
