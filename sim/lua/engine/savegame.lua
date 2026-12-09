@@ -172,20 +172,23 @@ local function top_entry(tree, key)
 end
 
 -- a top-level `key=<token>` set (added after `after`, else at the end, when not there)
+-- (through engine.world's writers, not into the entry: in the store world an entry from ipairs is a
+-- read-only view; the old entry is replaced in its place, so the quoting is the one given)
 local function set_top(tree, key, text, quoted, after)
-    local e = top_entry(tree, key)
-    if e and e.value.text then
-        e.value.text, e.value.quoted = text, quoted or nil
-        return
-    end
-    local new = { key = { text = key }, op = "=", value = { text = text, quoted = quoted or nil } }
-    local pos = #tree + 1
-    if after then
-        for i, x in ipairs(tree) do
-            if x.op and x.key and x.key.text == after then pos = i + 1 break end
+    local world = require("engine.world")
+    local at, pos
+    for i, x in ipairs(tree) do
+        if x.op and x.key then
+            if not at and x.key.text == key then at = i end
+            if after and not pos and x.key.text == after then pos = i + 1 end
         end
     end
-    table.insert(tree, pos, new)
+    if at and tree[at].value.text ~= nil then
+        world.remove_at(tree, at)
+        world.insert(tree, at, key, text, quoted or nil)
+        return
+    end
+    world.insert(tree, pos or #tree + 1, key, text, quoted or nil)
 end
 
 -- a u32 as the game writes an int (random_seed is a CNoiseRandom seed, an unsigned int written
