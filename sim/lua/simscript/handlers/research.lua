@@ -236,9 +236,7 @@ return function(eval)
         local s = status_of(c, true)
         if item then world.remove_entry(item.queue, item.item) end
         research().add_technology(id, name)
-        world.set(s, "last_increased_tech", name)
-        local t = world.token_entry(s, "last_increased_tech")
-        if t then t.value.quoted = true end
+        world.set(s, "last_increased_tech", name, true)
         on_action("on_tech_increased", S("country", id))
         local tt = tech(name)
         if tt and tt.area then
@@ -819,9 +817,7 @@ return function(eval)
     -- `crisis_type`, the country's `crisis_progression = { path level objective }`
 
     local function set_meta(key, value, quoted)
-        world.set(world.tree, key, value)
-        local t = world.token_entry(world.tree, key)
-        if t and quoted then t.value.quoted = true end
+        world.set(world.tree, key, value, quoted or nil)
         if world.meta then world.meta[key] = world.field(world.tree, key) end
         written()
     end
@@ -921,9 +917,7 @@ return function(eval)
             local stock = world.child(world.child(world.child(c, "modules"), "standard_economy_module"), "resources")
             world.set(stock, currency, fixed((tonumber(world.field(stock, currency)) or 0) + reward))
         end
-        world.set(cp, "objective", obj)
-        local t = world.token_entry(cp, "objective")
-        if t then t.value.quoted = true end
+        world.set(cp, "objective", obj, true)
         written()
     end
 
@@ -938,9 +932,7 @@ return function(eval)
         local l = world.object("leaders", sc.id) or world.object("leader", sc.id)
         local tier = unq(e.value.text)
         if not l or not defs().get("common/leader_tiers", tier) then return end
-        world.set(l, "tier", tier)
-        local t = world.token_entry(l, "tier")
-        if t then t.value.quoted = true end
+        world.set(l, "tier", tier, true)
         written()
     end
     -- unlock_council_selection = yes (CUnlockCouncilSelection 0x3715a10) [V calls]: the

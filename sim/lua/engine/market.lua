@@ -160,11 +160,7 @@ market.set_list = set_list
 
 -- `key = "text"` set (the first token entry), or added
 function market.set_quoted(obj, key, text)
-    world.set(obj, key, text)
-    local e = world.token_entry(obj, key)
-    if e then
-        e.value.quoted = true
-    end
+    world.set(obj, key, text, true)
 end
 
 -- the galactic market founded (CMarket +0x128, saved `enabled = yes`)

@@ -405,10 +405,7 @@ local function set_anomaly(pid, category)
     local p = planet(pid)
     local had = world.field(p, "anomaly") ~= nil
     if category then
-        world.set(p, "anomaly", category)
-        for _, e in ipairs(p) do
-            if e.op and e.key and e.key.text == "anomaly" then e.value.quoted = true end
-        end
+        world.set(p, "anomaly", category, true)
     else
         for _, e in ipairs(p) do
             if e.op and e.key and e.key.text == "anomaly" then

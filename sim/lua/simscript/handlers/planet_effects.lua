@@ -732,10 +732,7 @@ return function(eval, H)
     EFF["set_colony_type"] = function(e, ctx)
         local c = scope_colony(ctx)
         if not c or not e.value.text or not def("common/colony_types", e.value.text) then return end
-        world.set(c, "designation", e.value.text)
-        for _, x in ipairs(c) do
-            if x.op and x.key and x.key.text == "designation" then x.value.quoted = true end
-        end
+        world.set(c, "designation", e.value.text, true)
         written()
     end
     -- set_planet_purge_type = <type> / clear_planet_purge_type = yes: the colony's purge type

@@ -217,7 +217,10 @@ fn a_save_the_game_wrote_is_written_back_as_the_game_wrote_it() {
         let _ = std::fs::write(&dump, text);
         panic!("{apart} of {lines} lines in another layout than the game's (written: {})", dump.display());
     }
-    // the meta made from the world, against the game's
+    // the meta made from the world, against the game's (a runtime of its own: the store holds one
+    // world, and a late save does not fit twice)
+    drop(rt);
+    let rt = runtime();
     rt.load_world(&gamestate).expect("load_world");
     rt.lua.globals().set("OLD", meta.as_str()).unwrap();
     let made: String = rt.eval("return require('engine.savegame').meta(nil)").unwrap();

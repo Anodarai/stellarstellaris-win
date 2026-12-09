@@ -400,8 +400,8 @@ local function as_bid(v)
     return bid_of(v)
 end
 
-function W.set(obj, key, value_)
-    S.set(bid_of(obj), key, value_)
+function W.set(obj, key, value_, quoted)
+    S.set(bid_of(obj), key, value_, quoted)
 end
 
 function W.child(obj, key)
@@ -533,7 +533,20 @@ function W.create(kind, id, block)
     if not W.store_blocks[name] then W.ensure_store(name) end
     local holder = W.store_blocks[name] and bid_of(W.store_blocks[name])
     if not holder then return nil end
-    local child, i = S.append_block(holder, tostring(id), as_bid(block))
+    -- an id used again (W.next_index gives the highest index again once that object is gone) takes
+    -- back the slot W.remove left, `id = none`: a second `id = { }` after it would be shadowed by the
+    -- first in every lookup by key (the object not found), and written twice
+    local child, i
+    local slot = find(holder, sid(tostring(id)))
+    if slot and E[slot].kind ~= BLOCK then
+        child, i = as_bid(block) or S.new_block(0), slot
+        local e = E[slot]
+        e.kind = BLOCK
+        e.v.u.a = child
+        e.v.u.b = 0
+    else
+        child, i = S.append_block(holder, tostring(id), as_bid(block))
+    end
     local h = handle(child)
     W.stores[name][id] = h
     W.bids[name][id] = child

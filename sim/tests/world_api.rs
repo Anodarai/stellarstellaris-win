@@ -245,6 +245,31 @@ fn the_rust_world_reads_and_writes_as_the_lua() {
         failures.push(format!("list items pushed into store blocks: {pushed:?}, wanted (1, 1, \"test_event 2200.01.01\")"));
     }
 
+    // --- an id used again after its object was removed ------------------------------------------
+    // (W.remove leaves `id = none`; a create under that id must take the slot back, or every
+    // lookup by key finds the `none` first: a 2258 save's new country 125 was not found)
+    let reused: (bool, u32, bool) = lua
+        .load(
+            r#"local world = require("engine.world")
+            local id = 900000
+            world.create("country", id, { { key = { text = "name_test" }, op = "=", value = { text = "a" } } })
+            world.remove("country", id)
+            local c = world.create("country", id, { { key = { text = "name_test" }, op = "=", value = { text = "b" } } })
+            local found = world.object("country", id)
+            local n = 0
+            for _, e in ipairs(world.store_blocks.country) do
+                if e.op and e.key.text == tostring(id) then n = n + 1 end
+            end
+            local W = require("engine.store.world")
+            return found ~= nil and world.field(found, "name_test") == "b", n,
+                W.field(W.store_blocks.country, tostring(id)) ~= "none""#,
+        )
+        .eval()
+        .unwrap();
+    if reused != (true, 1, true) {
+        failures.push(format!("an id used again: {reused:?}, wanted (true, 1, true) (found, entries under the id, its slot a block)"));
+    }
+
     // --- the world's text -----------------------------------------------------------------------
     let want: String = lua.load("return require('engine.world').write()").eval().unwrap();
     let got = world.write_world().unwrap_or_default();

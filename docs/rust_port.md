@@ -305,8 +305,10 @@ thread per phase when the last Lua is gone (stream T decides).
 - `STELLARIS_DIR=H:\SteamLibrary\steamapps\common\Stellaris`. The store world is the default;
   `STELLAR_WORLD=table` runs the table world (the Lua twins of the Rust parts that still have one).
 - The store's capacities are the same on Windows as on Linux (`STELLAR_STORE_SCALE`, default 1):
-  Windows commits them at once, about 2.5 GB of commit charge that takes no memory until touched.
-  A quarter of them (the old Windows default) fills the index region while loading a 2200 save.
+  Windows commits them at once, about 2.9 GB of commit charge that takes no memory until touched.
+  A quarter of them (the old Windows default) fills the index region while loading a 2200 save;
+  the index region is 128M slots (512 MB) since a 2450 save (15.6M lines) did not fit in 32M or
+  64M (a block's index takes 8-16 slots a key: cuckoo hashing at most a quarter full).
 - Exploration's worker pool runs in the store world (a worker's store world attaches itself on
   first use). The gate still runs without workers (`STELLAR_WORKERS=0`): a pool takes countries
   in the order threads get there.
@@ -318,9 +320,14 @@ thread per phase when the last Lua is gone (stream T decides).
 - The store run loads a 2200 save in about 6.6 s and runs about 0.6 s a day on a quiet machine.
 - Tests that need the game pass without running when they find no save ("skipped: no Stellaris
   install or no save"): set `STELLAR_SAVE` to a save on Windows, or `world_api` checks nothing.
-- A store block is a read-only handle: write to a world list through `world.push` (or the other
-  writers), never `list[#list + 1] = item`, which raises "'struct N' cannot be indexed with
-  'number'" in the store world only.
+- A store block is a read-only handle, and the entries `ipairs` and `world.token_entry` give are
+  views: write through the world's writers only. `list[#list + 1] = item` raises "'struct N'
+  cannot be indexed with 'number'"; `e.value.text = x` or `t.value.quoted = true` on a view
+  changes nothing, silently (a starbase's upgrade kept its old `level` that way). A quoted token
+  is `world.set(obj, key, text, true)`; a list item `world.push`.
+- Test on late saves too (`STELLAR_SAVE` to a 2258 or 2450 save): the 2200 saves did not show the
+  index region filling or an id used again after its object was removed (`W.create` appended a
+  second `125 = { }` after `125 = none`, and every lookup by key found the `none`).
 
 ### 5.7 What a call costs
 
@@ -495,10 +502,24 @@ field with a later save of the same game.
   effects; 112.1 s with `script.core` (then the default) against 97.6 s without it, so it is opt-in
   (`OPT_IN` in `engine/rust.lua`) until the handlers are Rust.
 - **Tests on this save** (`STELLAR_SAVE` set; they skip without one): `savefmt`'s round trip found
-  the Rust `pdxscript.write` failing on a block of many `key = { }` children (fixed, `4edc6dc`);
-  its layout check then gives 0.17% of lines in another layout (limit 0.1%): `savegame.lua` writes
-  a starbase's modules one per line where 4.6 writes them on one, and a blank line as `' '` (2,382).
+  the Rust `pdxscript.write` failing on a block of many `key = { }` children (fixed, `4edc6dc`).
   `world.rs` expects over 100 owned systems (its 2210 save); this one has 82, in both worlds.
+- **Saves as the game writes them** (`savefmt` on five saves, 4.6.0 and 4.5.x, 2200 to 2450):
+  4.6's layouts added to `savegame.lua` (an empty line before each block of `deeds`,
+  `storm_influence_groups`, `completed_callings`, `unlocked_active_accords`; after `attunement`
+  blocks and a patron relation's `position`; `species_information`'s keys after the first at the
+  start of the line; two more `NO_SPACE` lists) and the 4.6 meta (`mods`; an observer's empty
+  portrait, flag and zeros): 0.023-0.076% of lines in another layout (5,754 lines before on the
+  2200 save). The 2300.01.01 save's meta is the game's empty one although its `player` names
+  country 0 (a benchmark save; nothing in the gamestate says why), so its meta check fails.
+- **Late saves** (2258, 2300, 2450): they did not load (the store's index region, raised) and a
+  month of the 2258 save stopped every day in exploration (country 125, destroyed and its id given
+  to a new country: `W.create` now takes the `none` slot back); the 31 days now run without
+  errors, `daily.countries_parallel` 0.67 s a day instead of 8.4 s.
+- **Quoted values** (`world.set(obj, key, value, quoted)`, about 21 sites that marked a view's
+  entry quoted after writing it, among them the starbase upgrade's `level` and `ship_size`): the
+  180-day diff is unchanged (1,868,576 / 48,308, 193 effects, 95.4 s), and every sim test passes
+  but `world.rs`'s threshold above.
 
 Full output: `%TEMP%\claude\s\514179008104\scratchpad\parity_diff_180.txt` (not kept; rerun at
 `638c177` to reproduce). A 4.6.2 baseline needs two saves of one 4.6.2 game.

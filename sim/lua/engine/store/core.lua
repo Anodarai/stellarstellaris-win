@@ -567,20 +567,21 @@ local function set_value(i, value, quoted)
 end
 S.set_value = set_value
 
--- S.set(bid, key, value): the first `key = <token>` changed, or appended (world.set)
-function S.set(bid, key, value)
+-- S.set(bid, key, value[, quoted]): the first `key = <token>` changed, or appended (world.set;
+-- quoted nil keeps the token's quoting)
+function S.set(bid, key, value, quoted)
     local k = sid(key)
     local i = find(bid, k)
     while i do
         local kind = E[i].kind
         if kind == TEXT or kind == NUMBER then
-            set_value(i, value)
+            set_value(i, value, quoted)
             return i
         end
         i = find_next(bid, k, i)
     end
     i = push(bid, k, 1)
-    set_value(i, value, false)
+    set_value(i, value, quoted or false)
     return i
 end
 

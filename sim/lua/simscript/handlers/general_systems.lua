@@ -1098,10 +1098,8 @@ return function(eval, H)
                 local val = type(v) == "table" and deep_copy(v) or v
                 if entry then world.set_entry(c, entry, val) elseif type(val) == "table" then world.append(c, field, val)
                 else world.append(c, field, val, true) end
-                if type(val) ~= "table" then
-                    local t = world.token_entry(c, field)
-                    if t then t.value.quoted = true end
-                end
+                -- (the quotes through world.set: an entry is a read-only view in the store world)
+                if type(val) ~= "table" then world.set(c, field, val, true) end
             end
         end
     end

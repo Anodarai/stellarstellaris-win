@@ -488,9 +488,9 @@ local function finish_starbase_upgrade(b)
     if not (sb and level) then
         return false, "starbase upgrade: no starbase " .. tostring(sbid)
     end
-    for _, e in ipairs(sb) do
-        if e.op and e.key and e.key.text == "level" then e.value.text, e.value.quoted = level, true end
-    end
+    -- (through world.set: an entry ipairs gives is a read-only view in the store world, and the
+    -- level written into it was lost)
+    if world.field(sb, "level") ~= nil then world.set(sb, "level", level, true) end
     local ld = defs.get("common/starbase_levels", level)
     local size = ld and unq(defs.field(ld.block, "ship_size"))
     local sdi = world.field(sb, "ship_design_implementation")
@@ -498,9 +498,7 @@ local function finish_starbase_upgrade(b)
     local d = did and world.object("ship_design", did)
     local gs = d and world.blocks(world.field(d, "growth_stages"))[1]
     if gs and size then
-        for _, e in ipairs(gs) do
-            if e.op and e.key and e.key.text == "ship_size" then e.value.text, e.value.quoted = size, true end
-        end
+        if world.field(gs, "ship_size") ~= nil then world.set(gs, "ship_size", size, true) end
     end
     local station = tonumber(world.field(sb, "station"))
     draw()

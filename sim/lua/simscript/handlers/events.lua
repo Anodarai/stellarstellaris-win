@@ -101,9 +101,7 @@ return function(eval)
     end
     M.ref = ref
     local function set_quoted(o, key, text)
-        world.set(o, key, text)
-        local t = world.token_entry(o, key)
-        if t then t.value.quoted = true end
+        world.set(o, key, text, true)
     end
     M.set_quoted = set_quoted
     local function script_write() stats.script = stats.script + 1 end

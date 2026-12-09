@@ -45,7 +45,18 @@ local NO_SPACE = {
     growth_stages = true, pop_groups = true, culling_value = true, completed = true, selected = true,
     wanted_factions = true, society_queue = true, physics_queue = true, engineering_queue = true,
     stage_durations = true, log = true, killed_ship_designs = true,
+    current_auto_traits = true, externally_owned_build_queues = true,  -- [V 4.6 saves]
 }
+-- the lists whose blocks each come after an empty line, the first too, with nothing after them
+-- [V 4.6.0's saves: every one of 18 and 76]
+local BLANK_BEFORE = { storm_influence_groups = true, deeds = true, completed_callings = true, unlocked_active_accords = true }
+-- the maps whose keys after the first the game writes at the start of the line (`7=` indented,
+-- then `16777221=` at column 0) [V 4.6 saves: 6,195 of 6,195]
+local KEYS_AT_LINE_START = { species_information = true }
+-- the keyed blocks the game follows with an empty line, by key, or by `<grandparent>/<key>` where
+-- the key alone is too common (`patron_relations={ 0={ position={ } ... } }`) [V 4.6.0's saves: 19
+-- of 19, 152 of 152]
+local BLANK_AFTER = { attunement = true, month_start_attunement = true, ["patron_relations/position"] = true }
 local function is_date(t)
     return t.quoted and t.text:find("^%-?%d+%.%d+%.%d+$") ~= nil
 end
@@ -77,7 +88,7 @@ function savegame.write(tree)
     end
     local entries
 
-    local function block_value(v, indent, key)
+    local function block_value(v, indent, key, parent)
         -- (a typed block, `rgb { 1 2 3 }`: the game's saves have none; written as the parser reads it)
         if v.type then
             local parts = {}
@@ -88,19 +99,22 @@ function savegame.write(tree)
             return
         end
         put("\n" .. indent .. "{\n")
-        entries(v, indent .. "\t", key)
+        entries(v, indent .. "\t", key, parent)
         put(indent .. "}\n")
     end
 
-    function entries(b, indent, key)
+    -- key: the block's own key; parent: the key of the block holding it
+    function entries(b, indent, key, parent)
         local line = nil      -- unquoted values waiting for their line
         local prev_anon = false
+        local keyed = 0
         for i = 1, #b do
             local e = b[i]
             if e.op then
                 if line then put(indent .. concat(line, " ") .. " \n") line = nil end
                 local v = e.value
-                put(indent .. token_text(e.key) .. e.op)
+                keyed = keyed + 1
+                put((keyed > 1 and KEYS_AT_LINE_START[key] and "" or indent) .. token_text(e.key) .. e.op)
                 if v.text then
                     if indent ~= "" and is_date(v) and not NOT_DATE[e.key.text] then put(indent) end
                     put(token_text(v) .. "\n")
@@ -111,7 +125,9 @@ function savegame.write(tree)
                     end
                     put("{ " .. concat(parts, " ") .. " }\n")
                 else
-                    block_value(v, indent, e.key.text)
+                    local k = e.key.text
+                    block_value(v, indent, k, key)
+                    if BLANK_AFTER[k] or (parent and BLANK_AFTER[parent .. "/" .. k]) then put("\n") end
                 end
                 prev_anon = false
             elseif e.param then
@@ -133,7 +149,9 @@ function savegame.write(tree)
                 prev_anon = false
             else
                 if line then put(indent .. concat(line, " ") .. " \n") line = nil end
-                if not prev_anon then
+                if BLANK_BEFORE[key] then
+                    put("\n")
+                elseif not prev_anon then
                     put(indent .. "\n")
                 elseif NO_SPACE[key] then
                     put("\n")
@@ -151,7 +169,7 @@ function savegame.write(tree)
                     entries(e, indent .. "\t", key)
                     put(indent .. "}\n")
                 end
-                if not NO_SPACE[key] then put(" \n") end
+                if not NO_SPACE[key] and not BLANK_BEFORE[key] then put(" \n") end
                 prev_anon = true
             end
         end
@@ -262,6 +280,7 @@ function savegame.meta_values()
     m.name = head("name")
     m.date = head("date")
     m.dlcs = field(tree, "required_dlcs")
+    m.mods = field(tree, "mods")
     local id = player_country(tree)
     local c = id and world.object("country", id)
     if c then
@@ -288,9 +307,13 @@ function savegame.meta_values()
     return m
 end
 
+-- what the game writes for a save without a player country (an observer's) [V 4.6.0's autosave]
+local NO_FLAG_PART = '{ category="" file="" scenario=no }'
+local NO_FLAG = 'icon=' .. NO_FLAG_PART .. ' background=' .. NO_FLAG_PART .. ' colors={ "null" "null" "null" "null" "null" "null" }'
+
 -- savegame.meta(old) -> the `meta` text: the loaded save's meta (old, when there is one) with the
 -- values the world gives set again, in the game's order: version, version_control_revision,
--- name, date, required_dlcs, player_portrait, flag, meta_fleets, meta_planets, then whatever else
+-- name, date, required_dlcs, mods (4.6), player_portrait, flag, meta_fleets, meta_planets, then whatever else
 -- the old meta had (ironman ...).
 function savegame.meta(old)
     local tree = old and old ~= "" and pdxscript.parse(old, "meta") or {}
@@ -315,12 +338,13 @@ function savegame.meta(old)
     tok("name", m.name or (old_value("name") or {}).text, true)
     tok("date", m.date or (old_value("date") or {}).text, true)
     blk("required_dlcs", m.dlcs or old_value("required_dlcs") or {})
-    local portrait = m.portrait or (old_value("player_portrait") or {}).text
+    blk("mods", m.mods or old_value("mods"))
+    local portrait = m.portrait or (old_value("player_portrait") or {}).text or ""
     tok("player_portrait", portrait, true)
-    blk("flag", m.flag or old_value("flag"))
-    tok("meta_fleets", m.fleets and require("engine.world").number_text(m.fleets) or (old_value("meta_fleets") or {}).text)
-    tok("meta_planets", m.planets and tostring(m.planets) or (old_value("meta_planets") or {}).text)
-    local known = { version = 1, version_control_revision = 1, name = 1, date = 1, required_dlcs = 1,
+    blk("flag", m.flag or old_value("flag") or pdxscript.parse(NO_FLAG, "flag"))
+    tok("meta_fleets", m.fleets and require("engine.world").number_text(m.fleets) or (old_value("meta_fleets") or {}).text or "0")
+    tok("meta_planets", m.planets and tostring(m.planets) or (old_value("meta_planets") or {}).text or "0")
+    local known = { version = 1, version_control_revision = 1, name = 1, date = 1, required_dlcs = 1, mods = 1,
         player_portrait = 1, flag = 1, meta_fleets = 1, meta_planets = 1 }
     for _, e in ipairs(tree) do
         if e.op and e.key and not known[e.key.text] then ordered[#ordered + 1] = e end

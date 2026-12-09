@@ -168,8 +168,7 @@ local function put(block, key, value, after)
     if e then
         -- through the world, which keeps its field index
         if v.text ~= nil and e.value.text ~= nil then
-            world.set(block, key, v.text)
-            e.value.quoted = v.quoted
+            world.set(block, key, v.text, v.quoted or false)
         else
             world.remove_entry(block, e)
             world.insert(block, i, key, v)

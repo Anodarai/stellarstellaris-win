@@ -554,16 +554,14 @@ return function(eval, H)
         if not id then id, r = new_resolution(t, us, target) end
         for _, k in ipairs({ "proposed", "failed" }) do H.list_remove(g, k, id) end
         if D.ref(world.field(g, "voting")) == id then H.remove_key(g, "voting") end
-        world.set(r, "pass_date", H.date_text())
-        world.token_entry(r, "pass_date").value.quoted = true
+        world.set(r, "pass_date", H.date_text(), true)
         H.list_add(g, "passed", id)
         world.set(g, "last", id)
         if not no_cooldown then
             local cat = res_category(t)
             if cat then
                 local ct = world.child(g, "category_timers")
-                world.set(ct, cat, H.date_text())
-                world.token_entry(ct, cat).value.quoted = true
+                world.set(ct, cat, H.date_text(), true)
             end
         end
         -- the effect: in the proposer's scope, or with a target in the target's with the proposer

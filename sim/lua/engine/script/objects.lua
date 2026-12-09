@@ -83,17 +83,12 @@ end
 
 -- objects.set_meta(key, value): a top-level value of the save (`last_created_country = 3`), in the
 -- tree (written back) and in world.meta
+-- (through world.set: in the store world the tree is a read-only handle, and the entries ipairs
+-- gives are views, so writing them changed nothing)
 function objects.set_meta(key, value)
     world.meta[key] = tostring(value)
-    local tree = world.tree
-    if not tree then return end
-    for _, e in ipairs(tree) do
-        if e.op and e.key and e.key.text == key and e.value.text ~= nil then
-            e.value.text = tostring(value)
-            return
-        end
-    end
-    tree[#tree + 1] = { key = { text = key }, op = "=", value = { text = tostring(value) } }
+    if not world.tree then return end
+    world.set(world.tree, key, tostring(value))
 end
 
 -- a reference as the save writes it: an id, or nil for none

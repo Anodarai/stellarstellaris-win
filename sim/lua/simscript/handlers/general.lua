@@ -95,9 +95,7 @@ return function(eval)
     end
     -- `key = "text"`: a quoted string (the parser keeps the text without its quotes)
     local function set_quoted(obj, key, text)
-        world.set(obj, key, text)
-        local t = world.token_entry(obj, key)
-        if t then t.value.quoted = true end
+        world.set(obj, key, text, true)
     end
     local function set_meta(key, value)
         world.set(world.tree, key, value)

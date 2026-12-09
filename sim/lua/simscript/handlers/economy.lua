@@ -1029,7 +1029,7 @@ return function(eval)
         -- (written before the last_changed_* dates, as the game's WriteMembers orders them)
         local function put(key, text, quoted)
             if world.token_entry(cfg, key) then
-                world.set(cfg, key, text)
+                world.set(cfg, key, text, quoted or nil)
             else
                 local pos = #cfg + 1
                 for i, x in ipairs(cfg) do
@@ -1037,7 +1037,6 @@ return function(eval)
                 end
                 world.insert(cfg, pos, key, text, quoted)
             end
-            if quoted then world.token_entry(cfg, key).value.quoted = true end
         end
         put("last_changed_value", "slavery")
         written()

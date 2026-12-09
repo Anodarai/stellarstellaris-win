@@ -92,7 +92,9 @@ impl Capacity {
         Capacity {
             entries: s(48.0 * 1048576.0) as u32,     // 768 MB virtual
             blocks: s(16.0 * 1048576.0) as u32,      // 256 MB
-            index: s(32.0 * 1048576.0) as u32,       // 128 MB
+            // 512 MB: a block's index takes 8-16 slots a key (cuckoo, at most a quarter full), and a
+            // 2450 save (15.6M lines) filled 64M slots while loading
+            index: s(128.0 * 1048576.0) as u32,
             strings: s(8.0 * 1048576.0) as u32,      // 64 MB of offsets and lengths
             string_bytes: s(256.0 * 1048576.0) as u32,
             bytes: s(1024.0 * 1048576.0) as u64,

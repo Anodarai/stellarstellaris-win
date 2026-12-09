@@ -136,13 +136,7 @@ return function(eval)
     end
     -- a quoted string set (the save writes it in quotes)
     function H.set_quoted(obj, key, text)
-        local t = world.token_entry(obj, key)
-        if t then
-            t.value.text = tostring(text)
-            t.value.quoted = true
-        else
-            world.append(obj, key, tostring(text), true)
-        end
+        world.set(obj, key, tostring(text), true)
     end
     -- an id list (`key = { 1 2 3 }`): has, add (at the end), remove
     function H.list_has(block, v)

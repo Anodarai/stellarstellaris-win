@@ -24,9 +24,7 @@ local function today()
 end
 -- `key = "text"`: a quoted string (the parser keeps the text without its quotes, quoted = true)
 local function set_quoted(o, key, text)
-    world.set(o, key, text)
-    local t = world.token_entry(o, key)
-    if t then t.value.quoted = true end
+    world.set(o, key, text, true)
 end
 local function remove_field(o, key)
     local e = world.token_entry(o, key)

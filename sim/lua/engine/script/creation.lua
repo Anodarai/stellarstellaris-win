@@ -755,10 +755,7 @@ function systems.effects.change_pc(t)
     if unq(world.field(p, "planet_class")) == t.class then
         return skipped("change_pc", "the same class")
     end
-    world.set(p, "planet_class", t.class)
-    for _, e in ipairs(p) do
-        if e.op and e.key and e.key.text == "planet_class" then e.value.quoted = true end
-    end
+    world.set(p, "planet_class", t.class, true)
     if world.planet_colony and world.planet_colony[pid] then
         stat("change_pc").colonies = (stat("change_pc").colonies or 0) + 1
     end

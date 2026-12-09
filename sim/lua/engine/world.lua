@@ -412,21 +412,23 @@ local function token_entry(obj, key)
     return nil
 end
 
--- world.set(obj, key, value): the first `key = <token>` of obj changed, or added
+-- world.set(obj, key, value[, quoted]): the first `key = <token>` of obj changed, or added (quoted
+-- true or false sets the quotes; nil keeps them, or none when added)
 -- world.token_entry(obj, key) -> the first `key = <token>` entry of obj (the one world.set sets), or nil
 function world.token_entry(obj, key)
     return token_entry(obj, key)
 end
 
-function world.set(obj, key, value)
+function world.set(obj, key, value, quoted)
     local text = type(value) == "number" and number_text(value) or tostring(value)
     if tracking then wrote(obj, "own", key) end
     local t = token_entry(obj, key)
     if t then
         t.value.text = text
+        if quoted ~= nil then t.value.quoted = quoted or nil end
         return
     end
-    local e = { key = { text = key }, op = "=", value = { text = text } }
+    local e = { key = { text = key }, op = "=", value = { text = text, quoted = quoted or nil } }
     obj[#obj + 1] = e
     appended(obj, key, e)
 end
@@ -701,8 +703,17 @@ function world.create(kind, id, block)
     if not holder then
         return nil
     end
-    local e = { key = { text = tostring(id) }, op = '=', value = block }
-    holder[#holder + 1] = e
+    -- an id used again (world.next_index gives the highest index again once that object is gone)
+    -- takes back the slot its last object left, `id = none`: a second `id = { }` after it would be
+    -- shadowed by the first in every lookup by key, and written twice
+    local e = world.entries[name][id]
+    if e and e.value.text ~= nil then
+        e.value = block
+        fields_of[holder] = nil
+    else
+        e = { key = { text = tostring(id) }, op = '=', value = block }
+        holder[#holder + 1] = e
+    end
     world.stores[name][id] = block
     world.entries[name][id] = e
     world.ids[name][#world.ids[name] + 1] = id

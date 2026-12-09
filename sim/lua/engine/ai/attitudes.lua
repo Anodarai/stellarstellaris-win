@@ -485,11 +485,8 @@ end
 
 local function apply(out, today)
     for _, c in ipairs(out.changes) do
-        world.set(c.entry, "attitude", c.attitude)
         -- the attitude is a quoted string in the save
-        for _, f in ipairs(c.entry) do
-            if f.op and f.key and f.key.text == "attitude" then f.value.quoted = true end
-        end
+        world.set(c.entry, "attitude", c.attitude, true)
         world.set(c.entry, "weight", weight_text(c.weight))
         attitudes.stats.changed = attitudes.stats.changed + 1
         attitudes.changes[#attitudes.changes + 1] = { date = today, country = c.country, other = c.other, from = c.from, to = c.attitude }
