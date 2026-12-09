@@ -1,0 +1,25 @@
+[package]
+name = "pdxscript"
+version = "0.1.0"
+edition = "2021"
+description = "Paradox script (Clausewitz text) as Stellaris reads and writes it: the Rust port of stellar-lua-pdxscript."
+license = "MIT"
+publish = false
+
+[dependencies]
+memchr = "2"
+
+[dev-dependencies]
+# the oracle: the Lua library this crate replaces, run in LuaJIT (tests/oracle.rs, examples/bench.rs)
+mlua = { version = "0.11", features = ["luajit", "vendored"] }
+# a .sav is a zip of `gamestate` and `meta`
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[profile.release]
+debug = 1
+
+# the oracle compares megabytes: unoptimised tests are too slow
+[profile.test]
+opt-level = 2
+
+[workspace]
