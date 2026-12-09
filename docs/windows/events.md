@@ -202,7 +202,7 @@ fire in the window once it runs.
   age: render/particles.rs), so one ring. The game showed the tracker only some 10 s after goto
   **[I: its ping's start]**; the renderer at once.
 - Its file writes `life`, `size` and `size = 50.000,grow` as plain numbers, not blocks:
-  render/particles.lua read only blocks, so the tracker (and the other particle files' such
+  stellar-render-data's particles.rs read only blocks, so the tracker (and the other particle files' such
   subsystems: 776 files write one) had no particles. It reads both now; the system views' star
   effects use blocks (unchanged).
 

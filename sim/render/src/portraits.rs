@@ -3,7 +3,7 @@
 //! into a render target laid out by gfx/portraits/portraits/00_portraits_main.txt's `character`
 //! (575 x 380, the entity at its centre bottom, 24 pixels a unit), and shows it as the card's
 //! portrait icon (GFX_portrait_character_close_up and the like, scaled). Here the view's layout
-//! puts an "inset" item where the portrait shows (render/portraits.lua: its path carries the
+//! puts an "inset" item where the portrait shows (stellar-render-data portraits.rs: its path carries the
 //! entity, the texture, the pixels a unit and the entity's anchor in the inset), and this fills
 //! it: the entity's meshes in an orthographic view from the front, drawn as PixelPdxMeshPortrait
 //! draws them (Shading::Portrait: the texture unlit, blended by its alpha).
@@ -17,7 +17,7 @@ use crate::models;
 use crate::scene::{Look, Scene, Shading, Textures};
 
 /// The inset path's marker: `.../portrait|ENTITY|TEXTURE|PPU|AX|AY|CLOTHES|HAIR`
-/// (render/portraits.lua).
+/// (stellar-render-data portraits.rs).
 const MARK: &str = "/portrait|";
 
 /// A model inset's marker: `.../model|planet|ENTITY` (a planet class's entity, as
@@ -26,7 +26,7 @@ const MARK: &str = "/portrait|";
 /// `.../model|ship|CULTURE|SIZE|TEMPLATE|SLOT`; TEMPLATE `*`: the size's default sections,
 /// render.system.default_sections), `...|SLOT|COLOURS|main|CX|CY|VW` a ship browser's main view
 /// (customize_species_shipsets' 3d_view: the designer's sky behind it, the ship centred at (CX, CY)
-/// of a view VW wide, the inset its visible part) (render/portraits.lua, creator_editors.lua).
+/// of a view VW wide, the inset its visible part) (stellar-render-data portraits.rs, creator_editors.lua).
 const MODEL: &str = "/model|";
 
 /// Fills the scene's portrait insets (those whose path has [`MARK`]) and model insets ([`MODEL`]).
@@ -59,7 +59,7 @@ pub fn fill_insets(scene: &mut Scene, lib: &mut models::Library, rt: &Runtime, g
         }
         // the diffuses (PixelPdxMeshPortrait's: PortraitCharacter on the body's parts, PortraitClothes
         // on PdxMeshPortraitClothes', PortraitHair on PdxMeshPortraitHair's): the character
-        // texture, the clothes' and the hair's selectors' textures (render/portraits.lua)
+        // texture, the clothes' and the hair's selectors' textures (stellar-render-data portraits.rs)
         let clothes = parts.get(5).copied().unwrap_or("");
         let hair = parts.get(6).copied().unwrap_or("");
         let slot = |tex: &mut Textures, cache: &mut Cache, name: &str| if name.is_empty() { None } else { tex.game(cache, game_dir, name) };

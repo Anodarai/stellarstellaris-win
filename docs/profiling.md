@@ -637,7 +637,7 @@ each, as measured in the paused clicks above.
 
 ## 13. The textures the game can show, read ahead and kept compressed
 
-**What the game can show** (`lua/render/texture_set.lua`, `src/texset.rs`; the protocol's
+**What the game can show** (`crates/stellar-render-data/src/textureset.rs`, `src/texset.rs`; the protocol's
 `textures census [PATH]`): the textures of every ship design's frame, sections and turrets (as
 render.system makes a design's model), every planet's and star's entity (its class and variant), the
 portraits of the species present, the worlds' skies, reflections and colour corrections

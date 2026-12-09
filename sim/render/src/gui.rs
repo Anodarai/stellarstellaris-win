@@ -1,5 +1,5 @@
 //! The game's GUI from its files, laid out in Lua (`lua/render/gui.lua`) over the sprite and
-//! font definitions of the .gfx files (`lua/render/gfx.lua`): the main screen's top bar bound to
+//! font definitions of the .gfx files (`crates/stellar-render-data/src/gfx.rs`): the main screen's top bar bound to
 //! the player's country in the world (`lua/render/topbar.lua`), and the front end's main menu
 //! and load game window with their texts localised (`lua/render/frontend.lua`,
 //! `engine.localisation`: `sim/src/loc.rs`).
@@ -139,6 +139,9 @@ pub fn install(runtime: &Runtime, game_dir: &str, cache: &Rc<RefCell<Cache>>) ->
     })?;
     lua.globals().set("RENDER_SUBDIRS", subdirs)?;
     lua.globals().set("RENDER_GAME_DIR", game_dir.replace('\\', "/"))?;
+    // the data readers the Lua windows require (render.gfx, models, particles, portraits, newgame_dlc,
+    // texture_set): Rust, with the same tables as the Lua modules they replaced
+    stellar_render_data::lua::register(lua)?;
     lua.load("if not RENDER_GFX then RENDER_GFX = require('render.gfx').load(RENDER_GAME_DIR) end").exec()
 }
 

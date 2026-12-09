@@ -1,5 +1,5 @@
 //! The game's 3D models: an entity (gfx/models/**/*.asset) or a pdxmesh (gfx/models/**/*.gfx)
-//! by name, through the Lua index (`lua/render/models.lua`), its mesh file read with
+//! by name, through the Lua index (`crates/stellar-render-data/src/models.rs`), its mesh file read with
 //! pdxmesh.rs, its textures (the mesh file's materials, with the pdxmesh's and the entity's
 //! `meshsettings` over them by shape), and draws of it for a scene.
 

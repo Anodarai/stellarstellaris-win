@@ -1,4 +1,4 @@
-//! The game's particle effects (gfx/particles: `lua/render/particles.lua` reads them), drawn as a
+//! The game's particle effects (gfx/particles: `stellar-render-data` reads them), drawn as a
 //! steady state: each subsystem's live particles (emission x mean life, at most max_amount) at
 //! deterministic random places of its emitter, each at a random age over its life, its size and
 //! alpha times the particle's animation curves at that age (size_grow, fade_in_out, ...), as

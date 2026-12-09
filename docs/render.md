@@ -423,7 +423,7 @@ The tree, with the number of files and occurrences in 4.5.2:
 
 ### Entities and pdxmeshes **[V]**
 
-`sim/render/lua/render/models.lua` indexes the definitions in place: 7,953 entities and 2,821
+`crates/stellar-render-data/src/models.rs` (served to Lua as `render.models`) indexes the definitions in place: 7,953 entities and 2,821
 pdxmeshes in 531 files (257 `.gfx`, 274 `.asset`, `gfx/models/portraits` left out) in 0.7 s.
 
 - **a pdxmesh** (`.gfx`): `objectTypes = { pdxmesh = { name file scale meshsettings = { name index
@@ -839,7 +839,7 @@ id. Not done: the asteroid planets' boxes that remove slots, the spin (0.3035 ra
 `weapon_type_*` tag picks the slot template's entity (common/component_slot_templates `entities`,
 the culture's first), drawn at the slot's `locatorname` of the section's mesh.
 
-**Particles** (`sim/render/lua/render/particles.lua`, `src/particles.rs`): an entity state's
+**Particles** (`crates/stellar-render-data/src/particles.rs`, `src/particles.rs`): an entity state's
 `event = { particle = ... }` (the star's `a_class_star_particle`) to the `pdxparticle` of
 `gfx/particles/*.gfx`, its `particle` type of the `.asset` files: each subsystem's live particles
 (`emission` x mean `life`, at most `max_amount`) at random places of its sphere emitter, each at a

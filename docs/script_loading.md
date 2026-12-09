@@ -19,7 +19,7 @@ what depends on it.
 | `sim/lua/engine/defs.lua` | every folder of `common/`: `defs.folder`, `defs.get` | the folders come from `RUST.list_files(game_dir, "common")` (**vanilla only**, recursive), then `source.definitions` per folder | only for files in folders vanilla already has |
 | `sim/lua/simscript/db.lua` | events, on_actions (merged), scripted triggers/effects/values, static modifiers, scripted variables, file variables | events with `RUST.list_files(game_dir, "events")` (**vanilla only, recursive**); the rest with `source.definitions` | through `db.fs` |
 | `engine.localisation` (`sim/src/loc.rs`, `crates/stellar-loc`) | `localisation/<language>/*.yml`, `pdx_online_assets/localisation` | the shared VFS of `stellar.script.source` when it has one (mods over the game), else the game folder | through the VFS |
-| `sim/render/lua/render/gfx.lua` and `gui.lua` | `.gfx` and `.gui` under `interface/` and `gfx/` | `RENDER_SUBDIRS` (Rust, recursive, vanilla) | no |
+| `crates/stellar-render-data/src/gfx.rs` and `sim/render/lua/render/gui.lua` | `.gfx` and `.gui` under `interface/` and `gfx/` | `RENDER_SUBDIRS` (Rust, recursive, vanilla) | no |
 | `sim/render/src/*.rs` | textures (`dds.rs`, `Cache` in `gui.rs`), meshes (`pdxmesh.rs`, `models.rs`), fonts, particle effects, bindings | `std::fs` directly | no |
 | render windows (`render/windows/*.lua`, `creator_*.lua`, ...) | whatever each window needs: defines, traits, component templates, scripted variables, diplo phrases, ... | `source.files(game_dir, ...)` / `source.parse(game_dir, ...)` | **no** (they pass `game_dir`) |
 
