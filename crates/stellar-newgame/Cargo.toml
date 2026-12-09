@@ -8,7 +8,3 @@ publish = false
 
 [dependencies]
 stellar-luasort = { path = "../stellar-luasort" }
-
-[dev-dependencies]
-# the oracle: the Lua modules this crate replaces, run in LuaJIT (removed with the Lua)
-mlua = { version = "0.11", features = ["luajit", "vendored"] }

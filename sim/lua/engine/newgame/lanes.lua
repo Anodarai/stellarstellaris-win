@@ -401,7 +401,7 @@ function lanes.hyperlanes(inputs, game)
     end
     local islands, bridges = {}, {}
     local parts = game.partitions or {}
-    -- in Triangle's edge order (triangle.lua)
+    -- in Triangle's edge order (engine.newgame.triangle, crates/stellar-newgame)
     for _, e in ipairs(triangle.edges(xs, ys)) do
         local a, b = systems[e[1]], systems[e[2]]
         local mx, my = (a.x + b.x) / 2, (a.y + b.y) / 2

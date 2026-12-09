@@ -223,7 +223,7 @@ function galaxy.galactic_map(game)
     for _, s in ipairs(game.systems) do
         s.neighbors = {}
     end
-    -- the edges in Triangle's order (triangle.lua): each system's neighbours in that order
+    -- the edges in Triangle's order (engine.newgame.triangle, crates/stellar-newgame): each system's neighbours in that order
     for _, e in ipairs(triangle.edges(xs, ys)) do
         local a, b = e[1], e[2]
         if a <= n and b <= n then
