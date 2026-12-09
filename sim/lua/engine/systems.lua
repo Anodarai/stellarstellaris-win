@@ -75,74 +75,8 @@ local function each_country(f)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- countdowns: what counts its days on the objects themselves
-
--- flags with a duration (`flags = { name = { flag_date = <hour set> flag_days = <days left> } }`):
--- a day less each day, gone at 0 (CPdxIntegerFlags::UpdateFlags in the daily task graph)
-local function count_down_flags(obj)
-    local flags = world.field(obj, "flags")
-    if type(flags) ~= "table" then
-        return
-    end
-    for i = #flags, 1, -1 do
-        local e = flags[i]
-        if e.op and e.value.text == nil then
-            local days_e
-            for _, f in ipairs(e.value) do
-                if f.op and f.key.text == "flag_days" then
-                    days_e = f
-                end
-            end
-            local days = days_e and tonumber(days_e.value.text)
-            if days and days > 0 then
-                if days <= 1 then
-                    world.remove_entry(flags, e)
-                else
-                    world.set_entry(e.value, days_e, days - 1)
-                end
-            end
-        end
-    end
-end
-
--- timed modifiers (`timed_modifier = { items = { { modifier = x days = n } } }`, -1 for ever): a
--- day less each day, gone at 0
-local function count_down_modifiers(obj)
-    local items = world.field(world.field(obj, "timed_modifier"), "items")
-    if type(items) ~= "table" then
-        return
-    end
-    for i = #items, 1, -1 do
-        local item = items[i]
-        if type(item) == "table" and not item.text and not item.op then
-            for _, f in ipairs(item) do
-                if f.op and f.key.text == "days" then
-                    local days = tonumber(f.value.text)
-                    if days and days > 0 then
-                        if days <= 1 then
-                            world.remove_entry(items, item)
-                        else
-                            world.set_entry(item, f, days - 1)
-                        end
-                    end
-                end
-            end
-        end
-    end
-end
-
-local function each_object(stores, f)
-    for _, name in ipairs(stores) do
-        local store = world.stores[name]
-        for _, id in ipairs(world.ids[name] or {}) do
-            local obj = store[id]
-            if obj then
-                slice.tick(name)
-                f(obj)
-            end
-        end
-    end
-end
+-- countdowns: what counts its days on the objects themselves (in Rust: sim/src/engine/countdown.rs,
+-- which keeps the notes: flags with a duration, CPdxIntegerFlags::UpdateFlags; timed modifiers)
 
 -- every store but the ones the countries and colonies phases count down
 local OTHER_STORES
@@ -162,11 +96,9 @@ end
 local P = systems.phases
 
 -- the countdowns of flags and timed modifiers over the objects of the stores, in their order:
--- count_down("flags" | "modifiers", stores) (the Rust part systems.count_down when STELLAR_RUST
--- selects it: sim/src/engine/countdown.rs)
-local count_down = require("engine.rust").part("systems.count_down", function(what, stores)
-    each_object(stores, what == "flags" and count_down_flags or count_down_modifiers)
-end)
+-- count_down("flags" | "modifiers", stores), the Rust part systems.count_down
+-- (sim/src/engine/countdown.rs; its Lua is gone, so it needs the store world)
+local count_down = require("engine.rust").part("systems.count_down")
 
 -- a module of the engine that may not be written yet: the module, or nil when there is no such file
 -- (an error inside one that is there is raised as usual)

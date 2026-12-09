@@ -1,5 +1,5 @@
-//! Countdowns: what counts its days on the objects themselves (from `sim/lua/engine/systems.lua`,
-//! "countdowns"; the first part ported to Rust, docs/rust_port.md section 5).
+//! Countdowns: what counts its days on the objects themselves (once `sim/lua/engine/systems.lua`'s
+//! "countdowns", whose Lua is deleted: the first part ported to Rust, docs/rust_port.md section 5).
 //!
 //! - flags with a duration (`flags = { name = { flag_date = <hour set> flag_days = <days left> } }`):
 //!   a day less each day, gone at 0 (`CPdxIntegerFlags::UpdateFlags` in the daily task graph);
