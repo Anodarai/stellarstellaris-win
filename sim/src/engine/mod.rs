@@ -4,9 +4,11 @@
 
 pub mod countdown;
 pub mod scriptstate;
+pub mod yearly_cleanup;
 
 /// Every ported part, registered.
 pub fn register(r: &mut crate::port::Registry) {
     countdown::register(r);
     scriptstate::register(r);
+    yearly_cleanup::register(r);
 }

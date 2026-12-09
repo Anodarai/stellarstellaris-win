@@ -403,6 +403,10 @@ P["yearly.on_yearly_pulse"] = function(host, date)
     end)
 end
 
+-- CGameState::YearlyUpdate, after the pulses: the ship designs nothing uses deleted (the Rust part
+-- phase:yearly.cleanup, sim/src/engine/yearly_cleanup.rs; no Lua twin)
+P["yearly.cleanup"] = require("engine.rust").part("phase:yearly.cleanup")
+
 -- a country whose type gets the country pulses (common/country_types: has_pulse_events, no by default)
 local pulse_types = {}
 function systems.has_pulse_events(id)
