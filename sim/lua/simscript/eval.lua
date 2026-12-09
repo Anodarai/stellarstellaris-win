@@ -134,7 +134,11 @@ end
 
 local function owner_of(sc)
     sync()
-    if sc.kind == "planet" then
+    -- a country's owner is the country (CCountry::GetOwnerID returns its own id) [V]: has_councilor's
+    -- `exists = owner` in country scope holds
+    if sc.kind == "country" then
+        return country(sc.id)
+    elseif sc.kind == "planet" then
         return country(E.get("planet", sc.id, "owner"))
     elseif sc.kind == "pop_group" then
         local p = E.get("pop_group", sc.id, "colony")

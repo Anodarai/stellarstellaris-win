@@ -71,6 +71,63 @@ fn the_vanilla_files_and_the_save_load() {
     assert!(systems_owned > 100 && fleets_owned > systems_owned);
 }
 
+/// A country's `owner` is the country (CCountry::GetOwnerID), so `has_councilor` (`exists = owner`,
+/// then `owner = { any_owned_leader = ... }`) holds wherever a leader holds the seat; before, it
+/// failed everywhere and paragon.605 made the four gestalt nodes again every month. And a leader's
+/// `set_owner` (CLeader::SetOwner) takes it out of its owner's `owned_leaders` and appends it.
+#[test]
+fn a_country_owns_itself_and_set_owner_moves_a_leader() {
+    let Some(rt) = load() else {
+        eprintln!("skipped: no Stellaris install or no save");
+        return;
+    };
+    let (seated, holds, moved): (i64, i64, String) = rt
+        .eval(
+            r#"
+            local world, eval, pdx = require("engine.world"), require("simscript.eval"), require("pdxscript")
+            local objects = require("engine.script.objects")
+            local owner = assert(pdx.parse("exists = owner  owner = { is_same_value = root }", "t"))
+            local checks = {}
+            for _, d in ipairs(objects.ordered("common/governments/councilors")) do
+                checks[#checks + 1] = {
+                    assert(pdx.parse("any_owned_leader = { is_councilor = yes is_councilor_type = " .. d[1] .. " }", "t")),
+                    assert(pdx.parse("has_councilor = { COUNCILOR = " .. d[1] .. " }", "t")),
+                }
+            end
+            -- seated: (country, type) pairs with a leader in the seat; holds: has_councilor agrees
+            local seated, holds = 0, 0
+            for _, cid in ipairs(world.all("country")) do
+                local ctx = eval.new_ctx(eval.S("country", cid))
+                assert(eval.trigger(owner, ctx), "country " .. cid .. " is not its own owner")
+                for _, ch in ipairs(checks) do
+                    local d, s = eval.trigger(ch[1], ctx), eval.trigger(ch[2], ctx)
+                    if d then seated = seated + 1 end
+                    if d == s then holds = holds + 1 end
+                end
+            end
+            holds = holds - (#world.all("country") * #checks - seated)
+            -- the player's first leader: set_owner = owner moves it to the end of owned_leaders
+            local c = world.object("country", 0)
+            local ids = {}
+            for _, v in ipairs(world.list(world.field(c, "owned_leaders"))) do ids[#ids + 1] = tonumber(v) end
+            local first = ids[1]
+            eval.effect(assert(pdx.parse("set_owner = owner", "t")), eval.new_ctx(eval.S("leader", first)))
+            local after = {}
+            for _, v in ipairs(world.list(world.field(c, "owned_leaders"))) do after[#after + 1] = tonumber(v) end
+            local l = world.object("leader", first)
+            return seated, holds, #ids .. " " .. #after .. " " .. tostring(after[#after] == first) .. " "
+                .. tostring(tonumber(world.field(l, "country")) == 0)
+            "#,
+        )
+        .expect("owner checks");
+    println!("{seated} council seats held; has_councilor agrees on all but {}; set_owner: {moved}", seated - holds);
+    assert!(seated > 0);
+    assert_eq!(seated, holds);
+    let parts: Vec<&str> = moved.split(' ').collect();
+    assert_eq!(parts[0], parts[1], "set_owner kept the list's length");
+    assert_eq!(&parts[2..], ["true", "true"]);
+}
+
 /// Every country's stockpile of every resource, and the stores' sizes, as text.
 fn state_of(rt: &Runtime) -> String {
     rt.eval(

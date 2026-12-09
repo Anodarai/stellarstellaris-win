@@ -520,6 +520,12 @@ field with a later save of the same game.
   entry quoted after writing it, among them the starbase upgrade's `level` and `ship_size`): the
   180-day diff is unchanged (1,868,576 / 48,308, 193 effects, 95.4 s), and every sim test passes
   but `world.rs`'s threshold above.
+- **A country owns itself** (`CCountry::GetOwnerID` returns its own id): the `owner` link gave
+  nothing from a country, so `has_councilor` (`exists = owner`) failed everywhere and paragon.605
+  made the four gestalt nodes again every month (72 `create_leader`, `set_council_position` and
+  `set_owner`; the game's 2201 save has its 28 from 2200.01.01 only). Leaders' `set_owner` now has
+  an applier (`CLeader::SetOwner`: out of the old owner's `owned_leaders`, appended to the new).
+  1,868,614 fields equal and 47,919 differ, 40 effects applied, none refused, 98.8 s.
 
 Full output: `%TEMP%\claude\s\514179008104\scratchpad\parity_diff_180.txt` (not kept; rerun at
 `638c177` to reproduce). A 4.6.2 baseline needs two saves of one 4.6.2 game.

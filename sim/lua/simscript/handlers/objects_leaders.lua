@@ -126,4 +126,25 @@ return function(eval, O)
         push({ type = "set_council_position", leader = ctx.this.id, ctype = unq(e.value.text) })
         sync()
     end
+
+    -- set_owner = <country> on a leader (CSetOwnerEffect 0x36e0a80 -> CLeader::SetOwner); the
+    -- other scopes: the handlers before this one
+    local prev_owner = EFF["set_owner"]
+    EFF["set_owner"] = function(e, ctx, lk)
+        if ctx.this.kind == "leader" then
+            local sc = target(e, ctx)
+            if not sc or sc == NONE then return end
+            local country = sc.kind == "country" and sc.id
+            if not country then
+                local f, owner = eval.resolve("owner", I.push(ctx, sc), e)
+                country = f and owner and owner ~= NONE and owner.kind == "country" and owner.id
+            end
+            if not country then return end
+            push({ type = "set_leader_owner", id = ctx.this.id, country = country })
+            sync()
+            return
+        end
+        if prev_owner then return prev_owner(e, ctx, lk) end
+        O.unmodelled("set_owner", ctx, e)
+    end
 end

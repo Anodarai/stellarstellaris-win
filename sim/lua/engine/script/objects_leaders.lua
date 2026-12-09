@@ -286,6 +286,28 @@ function systems.effects.create_leader(t)
     return applied("create_leader", lid)
 end
 
+-- set_owner = <country> on a leader (CSetOwnerEffect 0x36e0a80 -> CLeader::SetOwner 0x990c40):
+-- CCountry::RemoveOwnedLeader from the old owner (also clears the leader's location and its council
+-- seat; not modelled [I]), `country` set, CCountry::AddOwnedLeader appends it to the new owner's
+-- `owned_leaders`, so the same owner moves it to the end [V]. Not modelled: a date member set to
+-- today (its save key not identified) and RerollInvalidTraitPicks [I]
+function systems.effects.set_leader_owner(t)
+    local l = world.object("leader", t.id)
+    local c = world.object("country", t.country)
+    if not l or not c then return skipped("set_owner", "no leader or country") end
+    local old = tonumber(world.field(l, "country"))
+    local oc = old and world.object("country", old)
+    local owned = oc and world.field(oc, "owned_leaders")
+    if type(owned) == "table" then world.remove_value(owned, t.id) end
+    local lo = old and world.leaders_of[old]
+    for i = #(lo or {}), 1, -1 do
+        if lo[i] == t.id then table.remove(lo, i) end
+    end
+    world.set(l, "country", t.country)
+    append_owned(t.country, t.id)
+    return applied("set_owner")
+end
+
 -- the leader's location (CLeader::SetLocation): `location = { type assignment id position }`
 local function set_location(l, ltype, id)
     local e = world.entry(l, "location")
