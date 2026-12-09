@@ -161,6 +161,13 @@ end
 
 local P = systems.phases
 
+-- the countdowns of flags and timed modifiers over the objects of the stores, in their order:
+-- count_down("flags" | "modifiers", stores) (the Rust part systems.count_down when STELLAR_RUST
+-- selects it: sim/src/engine/countdown.rs)
+local count_down = require("engine.rust").part("systems.count_down", function(what, stores)
+    each_object(stores, what == "flags" and count_down_flags or count_down_modifiers)
+end)
+
 -- a module of the engine that may not be written yet: the module, or nil when there is no such file
 -- (an error inside one that is there is raised as usual)
 local present = {}
@@ -198,8 +205,8 @@ P["daily.ai_attitudes"] = function(host, date)
     call_optional("engine.ai.attitudes", "daily", host, date)
 end
 P["daily.script_state_expiry"] = function(host)
-    each_object({ "country", "planet" }, count_down_flags)
-    each_object(other_stores(), count_down_flags)
+    count_down("flags", { "country", "planet" })
+    count_down("flags", other_stores())
     host.daily_script_state()
 end
 -- CCountry::DailyUpdateSelfDontReadOthers: the timed modifiers; CCountry::DailyUpdateOnlyChangeSafePrivate:
@@ -207,7 +214,7 @@ end
 P["daily.countries_parallel"] = function(host, date)
     -- the fleets each country saw before today's sensor pass (its new ones: engine.draws)
     require("engine.draws").sensor_snapshot()
-    each_object({ "country" }, count_down_modifiers)
+    count_down("modifiers", { "country" })
     call_optional("engine.ethics", "countries_daily", host, date)
     -- lambda_26 to lambda_28 of the day (visited systems, sensor coverage and intel levels, known
     -- hyperlanes, the shared intel, terra incognita, the fleets in sensor range: engine.exploration;
@@ -217,11 +224,11 @@ end
 -- NColonyUpdate::DailyParallelUpdate: the timed modifiers; the colonies' own day (engine.colonies,
 -- once it is there: stability, amenities, happiness, crime, ...)
 P["daily.colonies_parallel"] = function(host, date)
-    each_object({ "planet" }, count_down_modifiers)
+    count_down("modifiers", { "planet" })
     call_optional("engine.colonies", "daily_parallel", host, date)
 end
 P["daily.galaxy"] = function()
-    each_object(other_stores(), count_down_modifiers)
+    count_down("modifiers", other_stores())
     -- CArchaeologicalSiteManager::DailyUpdate, after the borders and the market: its draws
     require("engine.draws").archaeology()
 end

@@ -660,12 +660,18 @@ kind("trade_policy", function(economy)
         slice.tick("economy/units.lua:648")
         local c = world.object("country", cid)
         local b = economy.budget_of(cid)
+        -- (the categories by name: in pairs order the sum depended on LuaJIT's string hash seed)
         local net = 0
-        for cat, res in pairs(b.income) do
-            if cat ~= category then net = net + (res.trade or 0) end
-        end
-        for cat, res in pairs(b.expenses) do
-            if cat ~= category then net = net - (res.trade or 0) end
+        for _, side in ipairs({ "income", "expenses" }) do
+            local cats = {}
+            for cat in pairs(b[side]) do
+                if cat ~= category then cats[#cats + 1] = cat end
+            end
+            table.sort(cats)
+            for _, cat in ipairs(cats) do
+                local t = b[side][cat].trade or 0
+                if side == "income" then net = net + t else net = net - t end
+            end
         end
         if net > 0 then
             local conversions = world.field(c, "trade_conversions")

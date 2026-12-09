@@ -107,6 +107,44 @@ local function is_store(bid)
     return true
 end
 
+-- ---------------------------------------------------------------------------------------------
+-- the object registry in the store, for the Rust world (sim/src/world/objects.rs): with
+-- W.registry set (the main state's world, engine.store.engine_world), root 12 is a block
+-- `world = <the world's root>` and, per store, `<name> = { holder = <its block> ids = { <id> ... }
+-- bids = { <block id> ... } }` with the ids in W.ids' order and each object's block id beside it
+-- (W.bids). Kept by the writers that change W.ids (create, remove, place, ensure_store), so it is
+-- what W.ids is.
+local REG_ROOT = 12
+local reg_blocks = {}   -- name -> the store's registry block
+local function reg_store(name, holder)
+    if not W.registry then return end
+    local reg = S.H.roots[REG_ROOT]
+    local b = S.append_block(reg, name)
+    S.append_block(b, "holder", holder)
+    S.append_block(b, "ids")
+    S.append_block(b, "bids")
+    reg_blocks[name] = b
+end
+local function reg_ids(name)
+    local b = reg_blocks[name]
+    return b and S.blk(b, "ids"), b and S.blk(b, "bids")
+end
+local function reg_set(name)
+    local ib, bb = reg_ids(name)
+    if not ib then return end
+    local ids, bids, list = W.ids[name], W.bids[name], {}
+    for j = 1, #ids do list[j] = bids[ids[j]] or 0 end
+    S.set_numbers(ib, ids)
+    S.set_numbers(bb, list)
+end
+local function reg_reset(root)
+    reg_blocks = {}
+    if not W.registry then return end
+    local reg = S.new_block(0)
+    S.H.roots[REG_ROOT] = reg
+    S.append_block(reg, "world", root)
+end
+
 local function add_store(name, bid)
     local store, ids, entries = W.stores[name] or {}, W.ids[name] or {}, W.entries[name] or {}
     local bids = W.bids[name] or {}
@@ -123,6 +161,10 @@ local function add_store(name, bid)
     end
     W.stores[name], W.ids[name], W.entries[name], W.bids[name] = store, ids, entries, bids
     W.store_blocks[name] = handle(bid)
+    if W.registry then
+        if not reg_blocks[name] then reg_store(name, bid) end
+        reg_set(name)
+    end
 end
 
 -- W.find_stores(root, visit) over a store tree, as engine.world.find_stores over a Lua tree;
@@ -165,6 +207,7 @@ function W.attach_root(root)
     W.root = root
     W.tree = handle(root)
     W.stores, W.ids, W.entries, W.store_blocks, W.meta, W.bids = {}, {}, {}, {}, {}, {}
+    reg_reset(root)
     for _, i in ipairs(W.find_stores(root, add_store)) do
         W.meta[S.str(E[i].key)] = value(i)
     end
@@ -440,6 +483,17 @@ function W.remove(kind, id)
         for j = #ids, 1, -1 do
             if ids[j] == id then table.remove(ids, j) end
         end
+        local rb, bb = reg_ids(name)
+        if rb then
+            local b = S.B[rb]
+            for i = b.first + b.count - 1, b.first, -1 do
+                if S.E[i].v.num == id then
+                    local p = i - b.first
+                    S.remove_at(rb, i)
+                    S.remove_at(bb, S.B[bb].first + p)
+                end
+            end
+        end
     end
 end
 
@@ -454,6 +508,7 @@ function W.ensure_store(kind)
     W.meta[name] = nil
     W.stores[name], W.ids[name], W.entries[name], W.bids[name] = {}, {}, {}, {}
     W.store_blocks[name] = h
+    reg_store(name, child)
     return h
 end
 
@@ -478,6 +533,11 @@ function W.create(kind, id, block)
     W.bids[name][id] = child
     W.entries[name][id] = i
     W.ids[name][#W.ids[name] + 1] = id
+    local rb, bb = reg_ids(name)
+    if rb then
+        S.append_value(rb, id)
+        S.append_value(bb, child)
+    end
     return h
 end
 
@@ -682,6 +742,7 @@ function W.place(name, id, old, block, gen)
         ids[#ids + 1] = id
         gen = gen or GEN
         table.sort(ids, function(x, y) return x % gen < y % gen end)
+        reg_set(name)
         return h
     end
     return W.create(name, id, block)

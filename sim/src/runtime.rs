@@ -335,6 +335,9 @@ impl Runtime {
             })?,
         )?;
         let shared = crate::store::install(&lua)?;
+        // the engine's parts ported to Rust (`RUST.port`), which engine.rust switches to
+        // (STELLAR_RUST; docs/rust_port.md)
+        crate::port::install(&lua, shared.clone(), rng.clone(), date.clone())?;
         let engine: Table = lua.load("return require('engine')").set_name("engine").eval()?;
         let slice: Table = engine.get("slice")?;
         let set_deadline: Function = slice.get("set_deadline")?;
@@ -407,6 +410,8 @@ impl Runtime {
     /// finished (an error finishes it).
     pub fn resume_phase(&self, thread: &mlua::Thread, first: Option<(&str, &str)>, deadline: f64) -> mlua::Result<bool> {
         self.set_deadline.call::<()>((deadline, self.frame_end.get()))?;
+        // (the Rust parts stop themselves at it: sim/src/port/slice.rs)
+        crate::port::slice::set_deadline(deadline);
         let preempt = self.preempt.get() && deadline.is_finite();
         if preempt {
             crate::preempt::arm(&self.lua, deadline);
@@ -423,6 +428,7 @@ impl Runtime {
         }
         // outside the pieces nothing yields: commands, saves and tools run whole
         self.set_deadline.call::<()>(f64::INFINITY)?;
+        crate::port::slice::set_deadline(f64::INFINITY);
         r?;
         Ok(!matches!(thread.status(), mlua::ThreadStatus::Resumable))
     }
