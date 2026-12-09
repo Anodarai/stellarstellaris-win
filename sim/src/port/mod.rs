@@ -5,7 +5,7 @@
 //! `phase:<kind>.<name>`), an engine function the Lua calls (`systems.count_down`), a script
 //! handler. Rust registers its implementation of a part here by name; the Lua side
 //! (`sim/lua/engine/rust.lua`) asks for it with `rust.part(name, lua_version)` and gets the Rust one
-//! when `STELLAR_RUST` selects it (`all`, the default; `none`; or a comma list of names, a name
+//! when `STELLAR_RUST` selects it (unset: all but the slower opt-in parts in `rust.lua`; `all`; `none`; or a comma list of names, a name
 //! ending in `*` a prefix), else the Lua one. A part whose Lua is deleted is always Rust.
 //!
 //! Two kinds of parts:

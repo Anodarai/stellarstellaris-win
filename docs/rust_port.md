@@ -171,8 +171,10 @@ How to move one phase, engine function or handler from Lua to Rust. The worked e
 
 ### 5.2 The switch
 
-- `STELLAR_RUST`, read once at load: unset or `all`, every Rust part; `none`, none; else a comma
-  list of names, a name ending in `*` a prefix (`phase:daily.*`).
+- `STELLAR_RUST`, read once at load: unset, every Rust part but those in `rust.lua`'s `OPT_IN`
+  (identical to the Lua but still slower: `script.core` until the handlers are Rust); `all`, every
+  one (the gate's default); `none`, none; else a comma list of names, a name ending in `*` a prefix
+  (`phase:daily.*`). A part leaves `OPT_IN` once the 180-day run is no slower with it.
 - A Rust part is taken only in the store world (the default; not with `STELLAR_WORLD=table`),
   unless its Lua is gone (then it is always taken, and the table world runs without it).
 - Names: an engine function by its module and name (`systems.count_down`), a phase as
@@ -489,6 +491,14 @@ field with a later save of the same game.
   and stored research points, `systems.lua`'s timed modifiers; checked in `tests/world_api.rs`):
   no errors, 193 effects applied, 1,868,576 fields equal and 48,308 differ (97.5%), 95.5 s. The
   table world gives the same draws and 1,868,205 / 48,698 in 153.5 s.
+- **After merging S core, wire-source and R leaves** (`42feab6`): the same fields equal, draws and
+  effects; 112.1 s with `script.core` (then the default) against 97.6 s without it, so it is opt-in
+  (`OPT_IN` in `engine/rust.lua`) until the handlers are Rust.
+- **Tests on this save** (`STELLAR_SAVE` set; they skip without one): `savefmt`'s round trip found
+  the Rust `pdxscript.write` failing on a block of many `key = { }` children (fixed, `4edc6dc`);
+  its layout check then gives 0.17% of lines in another layout (limit 0.1%): `savegame.lua` writes
+  a starbase's modules one per line where 4.6 writes them on one, and a blank line as `' '` (2,382).
+  `world.rs` expects over 100 owned systems (its 2210 save); this one has 82, in both worlds.
 
 Full output: `%TEMP%\claude\s\514179008104\scratchpad\parity_diff_180.txt` (not kept; rerun at
 `638c177` to reproduce). A 4.6.2 baseline needs two saves of one 4.6.2 game.

@@ -10,7 +10,7 @@
 --   local count_down = rust.part("systems.count_down") -- a part whose Lua is gone
 --
 -- and gets the Rust one when STELLAR_RUST selects it, else its own. STELLAR_RUST, read once at
--- load: unset or "all" every Rust part; "none" none; else a comma list of names, where a name
+-- load: unset every Rust part but those in OPT_IN (below); "all" every one; "none" none; else a comma list of names, where a name
 -- ending in "*" is a prefix ("phase:daily.*"). A part whose Lua is gone (lua_fn nil) is always the
 -- Rust one. rust.report() says which ran.
 --
@@ -27,14 +27,20 @@ local slice = require("engine.slice")
 local R = { chosen = {}, world = {} }
 
 local spec = os.getenv("STELLAR_RUST")
-if spec == nil or spec == "" then spec = "all" end
+if spec == nil or spec == "" then spec = "default" end
 local names, prefixes = {}, {}
 for item in spec:gmatch("[^,%s]+") do
     if item:sub(-1) == "*" then prefixes[#prefixes + 1] = item:sub(1, -2) else names[item] = true end
 end
 
+-- parts that are identical to their Lua but slower for now, left out when STELLAR_RUST is unset
+-- (the speed rule, docs/rust_port.md section 3); "all" or their name takes them
+-- script.core: 112.1 s against 97.6 s over 180 days (2026-12-09) while the handlers are Lua
+local OPT_IN = { ["script.core"] = true }
+
 -- R.selected(name) -> whether STELLAR_RUST selects the part
 function R.selected(name)
+    if spec == "default" then return not OPT_IN[name] end
     if spec == "all" then return true end
     if spec == "none" then return false end
     if names[name] then return true end
