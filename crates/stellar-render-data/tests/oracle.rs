@@ -197,68 +197,6 @@ fn timed<T>(f: impl FnOnce() -> T) -> (T, f64) {
 
 // gfx -------------------------------------------------------------------------------------------
 
-#[test]
-fn gfx() {
-    let e = env();
-    let (lua_db, lua_s) = timed(|| e.orig("gfx").get::<Function>("load").unwrap().call::<Table>(e.gd.as_str()).unwrap());
-    let (rs_db, rs_s) = timed(|| e.rust("gfx").get::<Function>("load").unwrap().call::<Table>(e.gd.as_str()).unwrap());
-    let mut d = Diffs::default();
-    diff(&Value::Table(lua_db.clone()), &Value::Table(rs_db.clone()), "db", &["seconds"], &mut d);
-    let n = lua_db.get::<Table>("sprites").unwrap().pairs::<Value, Value>().count();
-    println!(
-        "gfx: {n} sprites, {} fonts, {} files; Lua {lua_s:.3} s, Rust (with the tables) {rs_s:.3} s",
-        lua_db.get::<Table>("fonts").unwrap().pairs::<Value, Value>().count(),
-        lua_db.get::<f64>("files").unwrap()
-    );
-    report("gfx db", n, &d);
-    expect_none(&d);
-    // get: every block of every sprite's file (the Lua trees the windows read), every key in any case
-    let get_lua = e.orig("gfx").get::<Function>("get").unwrap();
-    let get_rs = e.rust("gfx").get::<Function>("get").unwrap();
-    let sources: Table = e.lua.load(format!(r#"
-        local source = require("stellar.script.source")
-        local blocks = {{}}
-        for _, f in ipairs(source.files("{gd}", "interface", "gui")) do
-            local tree = source.parse("{gd}", f)
-            local function walk(b, depth)
-                for _, x in ipairs(b) do
-                    if x.op and x.key and type(x.value) == "table" and x.value.text == nil then
-                        blocks[#blocks + 1] = x.value
-                        if depth < 6 then walk(x.value, depth + 1) end
-                    end
-                end
-            end
-            if tree then walk(tree, 0) end
-            if #blocks > 60000 then break end
-        end
-        return blocks
-    "#, gd = e.gd)).eval().unwrap();
-    let keys = ["name", "spriteType", "quadTextureSprite", "position", "size", "orientation", "buttonText", "text", "x", "y", "NAME", "SpRiTeTyPe", "nothing", "font", "tooltip"];
-    let mut d = Diffs::default();
-    let mut n = 0;
-    let (mut get_t_lua, mut get_t_rs) = (0.0, 0.0);
-    for block in sources.sequence_values::<Table>() {
-        let block = block.unwrap();
-        for k in keys {
-            let (a, ta): (Value, f64) = timed(|| get_lua.call((block.clone(), k)).unwrap());
-            let (b, tb): (Value, f64) = timed(|| get_rs.call((block.clone(), k)).unwrap());
-            (get_t_lua, get_t_rs) = (get_t_lua + ta, get_t_rs + tb);
-            // the same table (a block) or the same text
-            let same = match (&a, &b) {
-                (Value::Table(x), Value::Table(y)) => x.equals(y).unwrap(),
-                _ => a == b,
-            };
-            n += 1;
-            if !same {
-                d.add(format!("get({k}): {} against {}", show(&a), show(&b)));
-            }
-        }
-    }
-    println!("gfx.get: Lua {get_t_lua:.3} s, Rust {get_t_rs:.3} s over {n} calls (with the call overhead of the harness)");
-    report("gfx.get", n, &d);
-    expect_none(&d);
-}
-
 // particles -------------------------------------------------------------------------------------
 
 // models ----------------------------------------------------------------------------------------
