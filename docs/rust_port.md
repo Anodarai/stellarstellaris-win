@@ -82,7 +82,7 @@ standing alone is therefore impossible. The port goes **phase by phase over a sh
 |---|---|---|---|
 | **P: platform and world** | The Rust world API over the store (`store/core.lua`, `store/world.lua`, `engine.world`'s writers), the `STELLAR_RUST` registry and dispatch, the parity harness, `engine.slice` in Rust, a first small port proving the pattern, the porting guide (section 5) | none | Opus |
 | **X: pdxscript** | `crates/pdxscript`: lexer, tree, reader, writer, `pdxmath`, versions; oracle against the Lua library on every vanilla file (same tree, byte-identical write) | none | Sonnet high |
-| **D: the in-game DLL** | `crates/stellar-injected` (cdylib) replacing `src/dll` + `lua/` + LuaJIT, using the stellar-fnmatch crate directly; proxy and loader in Rust; signatures resolved offline against `H:\dev\stellaris\executables` | none | Opus to design, Sonnet high for the pieces |
+| ~~**D: the in-game DLL**~~ | **Dropped on 2026-12-09 by the user:** the port covers the alternative client (simulation, script engine, renderer) only. The in-game DLL (`src/`, the in-game parts of `lua/`, LuaJIT there) stays as it is. Its Rust core, already on `rust-port` (`crates/stellar-{injected,proxy,loader}`), is kept but not developed further; the dual `version.dll`/`winmm.dll` proxy (`05ce18b`) is not merged | – | – |
 | **G: modifier graph** | `lua/stellar/graph` in Rust: used by the sim (`engine.modifiers`, `economy.world_source`) and the DLL | P, X | Opus |
 | **S: script engine** | `simscript` eval, compile, scopes, events, db, the handler registry; then the handlers by area (one session per area) | P, X | Opus core, Sonnet high handlers |
 | **E: engine modules** | per module, leaves first: defs, scriptstate, draws, leaders, traditions, situations, market, diplomacy, research, colonies, jobs, pops, economy, ethics, exploration, construction, first_contact, systems, fleets, ai, newgame, savegame, diff, interface | P, S core, G for the economy | Sonnet high; Opus for `fleets`, `ai`, `newgame` |
@@ -93,9 +93,8 @@ standing alone is therefore impossible. The port goes **phase by phase over a sh
 | **X2: script source** | `lua/stellar/script/source.lua` (693 lines; 85 `require`s in `sim/`): the game folder with the enabled mods over it, the override rules, inline scripts expanded, scripted triggers, effects and values instantiated. Built on `crates/pdxscript` and `sim/src/vfs.rs`. The in-game parts of `stellar.script` (`catalog`, `native`, `memory`, `shadow`, `loader`, `lexer`) belong to D | X | Sonnet high |
 
 - **Wave 1:** P, X, D (design and core), and G (self-contained, so started early).
-- **Wave 2:** X2, S core, the store world as the default (P), R leaves, D pieces. D's pieces with
-  only the core behind them: D1 (signatures for 4.6.1; D5 needs it), D2, D3, D4, D7, D9, D10.
-  D8 (script shadow) re-ports `script/source.lua`: it builds on X2's crate, after X2.
+- **Wave 2:** X2, S core, the store world as the default (P), R leaves. (D's pieces were dropped with D.)
+- **Scope:** the alternative client only. `lua/` keeps the in-game DLL's Lua; the client's own uses of it (`stellar.script.source`, done; `stellar.graph`, G) are what the port replaces there.
 - **Wave 3+:** handlers and engine modules in parallel, then renderer windows, then T.
 
 ### Notes for wave 2 (from the survey)
@@ -405,8 +404,9 @@ Branch `rust-port` (local only, never pushed) collects the finished parts.
 | G modifier graph (`crates/stellar-graph`) | `claude/rust-port-graph-8d0e91`, merged | done: bit-identical to LuaJIT in 4 oracles (23M values), the same 46,918 modifier types on 4.6.1, faster on every bench phase. Its `set_yield` blocks inside a callback; the sim's Rust parts stop by returning (5.5), so wiring it needs steps or a thread of its own |
 | L localisation (`crates/stellar-loc`) | coordinator, `rust-port-loc`, merged | done and wired: `sim/src/loc.rs` serves `engine.localisation`, `render.loctext` and `render.names` from the crate (`package.preload`); the three Lua modules (520 lines) are deleted. 0 differences against them in one VM on all 155,266 keys; load 0.15 s against 0.54 s; `has` costs about 0.5 us a call (the Lua-to-Rust boundary) |
 | newgame geometry (`crates/stellar-newgame`) | coordinator, `rust-port-newgame-geom`, merged | done: `triangle.lua` and `delaunay.lua`, 0 differences on 52 point sets, relax bit for bit; `luasort.rs` is LuaJIT's `table.sort` (G has a copy too: move both to one shared crate) |
-| D in-game DLL (core, `crates/stellar-{injected,proxy,loader}`) | `claude/rust-port-dll-b79f83`, merged | core done (D0): proxy, loader, `DllMain`, log, settings, resolution, patterns, code hooks, the turn tick (found through `CInGameIdler::CheckTick`, so it works on 4.6 too); offline 72/72 functions on 4.5.x GOG, 71/72 Steam, 67/72 on 4.6.x; not yet run in the game (`crates/stellar-injected/INSTALL.md`). The proxy stays `version.dll`: stellaris-engine-fixes is `winmm.dll` in the same folder. The rest is pieces D1-D12 in `crates/stellar-injected/DESIGN.md` section 4 |
+| D in-game DLL | `claude/rust-port-dll-b79f83` | **dropped** (out of scope, see section 4); the core merged earlier stays in `crates/` |
 | shared sort (`crates/stellar-luasort`) | coordinator, on `rust-port` | done: LuaJIT's `table.sort`, moved out of G and newgame; both crates' oracles still identical with it |
+| X2 script source (`crates/stellar-script-source`, `crates/stellar-vfs`) | `claude/unruffled-snyder-73f6eb`, merged | done: `lua/stellar/script/source.lua` in Rust, 0 differences on vanilla, 15 launcher mods and 113 workshop mods; 4.5x faster on vanilla (1.23 s against 5.60 s). `sim/src/vfs.rs` now re-exports `stellar-vfs`. Not wired: the ~85 Lua callers (its README lists them) |
 
 None of the crates is used by the sim, the renderer or the DLL yet, and there is no Cargo workspace:
 each crate has its own target directory, and `pdxscript` and `stellar-graph` declare an empty
