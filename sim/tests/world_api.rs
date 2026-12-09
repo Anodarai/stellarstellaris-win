@@ -215,6 +215,36 @@ fn the_rust_world_reads_and_writes_as_the_lua() {
     }
     eprintln!("objects: {} stores, {objects} objects", names.len());
 
+    // --- effects that add an item to a list block -------------------------------------------------
+    // (a handle is read-only: such writes go through world.push; `list[#list + 1] = item` raised
+    // "'struct' cannot be indexed with 'number'" once the store world was the default)
+    let pushed: (u32, u32, String) = lua
+        .load(
+            r#"local world, systems = require("engine.world"), require("engine.systems")
+            require("engine.script.creation")
+            local id = require("engine.store.world").ids.country[1]
+            local c = world.object("country", id)
+            local function count(o, ...)
+                for _, k in ipairs({ ... }) do o = world.field(o, k) end
+                return o and #o or 0
+            end
+            local events0 = count(c, "timeline_events")
+            local mods0 = count(c, "timed_modifier", "items")
+            systems.effects.add_timeline_event({ kind = "country", id = id, definition = "test_event", date = 2200 * 360,
+                targets = { { kind = "system", id = 0 } } })
+            systems.effects.add_modifier({ kind = "country", id = id, source = "test_modifier", days = 30 })
+            local items = world.blocks(world.field(c, "timeline_events"))
+            local last = items[#items]
+            return count(c, "timeline_events") - events0, count(c, "timed_modifier", "items") - mods0,
+                world.field(last, "definition") .. " " .. world.field(last, "date")"#,
+        )
+        .eval()
+        .unwrap();
+    eprintln!("list items pushed: {pushed:?}");
+    if pushed != (1, 1, "test_event 2200.01.01".to_string()) {
+        failures.push(format!("list items pushed into store blocks: {pushed:?}, wanted (1, 1, \"test_event 2200.01.01\")"));
+    }
+
     // --- the world's text -----------------------------------------------------------------------
     let want: String = lua.load("return require('engine.world').write()").eval().unwrap();
     let got = world.write_world().unwrap_or_default();

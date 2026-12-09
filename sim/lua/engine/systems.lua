@@ -39,7 +39,7 @@ function systems.effects.add_modifier(t)
     local item = {}
     world.append(item, "modifier", tostring(t.source), true)
     world.append(item, "days", t.days or -1)
-    items[#items + 1] = item
+    world.push(items, item)
     return true
 end
 

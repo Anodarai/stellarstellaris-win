@@ -314,6 +314,11 @@ thread per phase when the last Lua is gone (stream T decides).
   `std::env::set_var` in the same process does not reach the Lua. Set the variables for a child
   process (the gate and `tests/world_api.rs` do).
 - The store run loads a 2200 save in about 6.6 s and runs about 0.6 s a day on a quiet machine.
+- Tests that need the game pass without running when they find no save ("skipped: no Stellaris
+  install or no save"): set `STELLAR_SAVE` to a save on Windows, or `world_api` checks nothing.
+- A store block is a read-only handle: write to a world list through `world.push` (or the other
+  writers), never `list[#list + 1] = item`, which raises "'struct N' cannot be indexed with
+  'number'" in the store world only.
 
 ### 5.7 What a call costs
 
@@ -475,7 +480,12 @@ field with a later save of the same game.
   - **Not modelled:** technology completion and the AI's next pick, special project completion,
     leader level-ups (no traits offered), colony ship construction.
   - **Errors:** `engine/script/creation.lua:850`, "'struct 191' cannot be indexed with 'number'"
-    (twice).
+    (twice), which also cut short the rest of those events' effects (174 applied, against 193 in the
+    table world).
+- **After the fix** (writes to world lists through `world.push`: `creation.lua`'s timeline events
+  and stored research points, `systems.lua`'s timed modifiers; checked in `tests/world_api.rs`):
+  no errors, 193 effects applied, 1,868,576 fields equal and 48,308 differ (97.5%), 95.5 s. The
+  table world gives the same draws and 1,868,205 / 48,698 in 153.5 s.
 
 Full output: `%TEMP%\claude\s\514179008104\scratchpad\parity_diff_180.txt` (not kept; rerun at
 `638c177` to reproduce). A 4.6.2 baseline needs two saves of one 4.6.2 game.

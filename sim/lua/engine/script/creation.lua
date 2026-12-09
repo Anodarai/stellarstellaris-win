@@ -366,7 +366,7 @@ local function stored_points(country)
         block = world.child(status, "stored_techpoints")
     end
     while #block < 3 do
-        block[#block + 1] = { text = "0" }
+        world.push(block, "0")
     end
     return block
 end
@@ -847,7 +847,7 @@ function systems.effects.add_timeline_event(t)
         world.append(item, "types", types)
     end
     world.append(item, "definition", t.definition, true)
-    list[#list + 1] = item
+    world.push(list, item)
     return applied("add_timeline_event")
 end
 
