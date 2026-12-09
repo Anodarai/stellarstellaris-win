@@ -1,0 +1,23 @@
+[package]
+name = "stellar-vfs"
+version = "0.1.0"
+edition = "2021"
+description = "The game's files with the enabled mods over them (the simulation's VFS, moved from sim/src/vfs.rs). See docs/script_loading.md."
+license = "MIT"
+publish = false
+
+[dependencies]
+# the game's files watched for changes (inotify, ReadDirectoryChangesW, FSEvents)
+notify = "8"
+# RUST.vfs_* for the Lua that remains (src/lua.rs); goes with the Lua
+mlua = { version = "0.11", features = ["luajit", "vendored"], optional = true }
+
+[features]
+lua = ["dep:mlua"]
+
+# a crate of its own, not a member of any other workspace (integrated later)
+[workspace]
+
+# the simulation's patched LuaJIT (sim/vendor/README.md)
+[patch.crates-io]
+luajit-src = { path = "../../sim/vendor/luajit-src" }
