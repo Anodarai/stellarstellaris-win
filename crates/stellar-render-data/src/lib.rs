@@ -6,6 +6,7 @@ pub mod gfx;
 pub mod models;
 pub mod particles;
 pub mod portraits;
+pub mod textureset;
 pub mod util;
 
 pub use pdxscript;

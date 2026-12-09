@@ -236,11 +236,13 @@ fn gfx() {
     let keys = ["name", "spriteType", "quadTextureSprite", "position", "size", "orientation", "buttonText", "text", "x", "y", "NAME", "SpRiTeTyPe", "nothing", "font", "tooltip"];
     let mut d = Diffs::default();
     let mut n = 0;
+    let (mut get_t_lua, mut get_t_rs) = (0.0, 0.0);
     for block in sources.sequence_values::<Table>() {
         let block = block.unwrap();
         for k in keys {
-            let a: Value = get_lua.call((block.clone(), k)).unwrap();
-            let b: Value = get_rs.call((block.clone(), k)).unwrap();
+            let (a, ta): (Value, f64) = timed(|| get_lua.call((block.clone(), k)).unwrap());
+            let (b, tb): (Value, f64) = timed(|| get_rs.call((block.clone(), k)).unwrap());
+            (get_t_lua, get_t_rs) = (get_t_lua + ta, get_t_rs + tb);
             // the same table (a block) or the same text
             let same = match (&a, &b) {
                 (Value::Table(x), Value::Table(y)) => x.equals(y).unwrap(),
@@ -252,6 +254,7 @@ fn gfx() {
             }
         }
     }
+    println!("gfx.get: Lua {get_t_lua:.3} s, Rust {get_t_rs:.3} s over {n} calls (with the call overhead of the harness)");
     report("gfx.get", n, &d);
     expect_none(&d);
 }
@@ -871,4 +874,147 @@ fn portraits() {
         println!("    {}", s.unwrap());
     }
     assert_eq!(total, 0, "differences (the first ones above)");
+}
+
+// texture_set -----------------------------------------------------------------------------------
+
+/// `gui()` over the real sprites; `world()` over a stand-in world (the simulation's `engine.world`
+/// and `render.system` are Lua that stays): every planet class with its variants, every portrait
+/// group and portrait as a species', some ship designs' models; the lines compared as sets.
+const TEXTURE_SET_ORACLE: &str = r#"
+local lua_m, rs_m, lua_portraits, rs_gfx_load, rs_models_load, gd = ...
+local source = require("stellar.script.source")
+local out = {}
+
+local function lines(s)
+    local t = {}
+    for l in (s .. "\n"):gmatch("([^\n]*)\n") do if l ~= "" then t[#t + 1] = l end end
+    table.sort(t)
+    return t
+end
+local total = 0
+local function same(name, a, b)
+    local la, lb = lines(a), lines(b)
+    local sa, sb = {}, {}
+    for _, l in ipairs(la) do sa[l] = true end
+    for _, l in ipairs(lb) do sb[l] = true end
+    local diffs = 0
+    for _, l in ipairs(la) do if not sb[l] then diffs = diffs + 1; if diffs < 10 then out[#out + 1] = "  only Lua: " .. l end end end
+    for _, l in ipairs(lb) do if not sa[l] then diffs = diffs + 1; if diffs < 10 then out[#out + 1] = "  only Rust: " .. l end end end
+    if #la ~= #lb then diffs = diffs + 1; out[#out + 1] = "  line counts " .. #la .. " against " .. #lb end
+    total = total + diffs
+    out[#out + 1] = string.format("%s: %d lines compared, %d differences", name, #la, diffs)
+end
+
+-- gui: RENDER_GFX with the sprites the Lua db has, one added at run time, one without a texture
+RENDER_GFX = rs_gfx_load(gd)
+RENDER_GFX.sprites["x_added"] = { texture = "gfx/added.dds", frames = 1 }
+RENDER_GFX.sprites["x_none"] = { frames = 1 }
+RENDER_GFX.sprites["x_empty"] = { texture = "" }
+local c = os.clock(); local ga = lua_m.gui(); local t_lua = os.clock() - c
+c = os.clock(); local gb = rs_m.gui(); local t_rs = os.clock() - c
+-- (the text itself: both sort)
+if ga ~= gb then total = total + 1; out[#out + 1] = "gui text differs" end
+same("gui", ga, gb)
+out[#out + 1] = string.format("gui: Lua %.4f s, Rust %.4f s", t_lua, t_rs)
+
+-- the stand-in world
+local portraits = lua_portraits.db(gd)
+local keys = {}
+for k in pairs(portraits.groups) do keys[#keys + 1] = k end
+for k in pairs(portraits.portraits) do keys[#keys + 1] = k end
+table.sort(keys)
+keys[#keys + 1] = "no_such_portrait"
+local classes = source.definitions(gd, "common/planet_classes")
+local class_names = {}
+for k in pairs(classes) do class_names[#class_names + 1] = k end
+table.sort(class_names)
+RENDER_MODELS = rs_models_load(gd)
+local planets, species = {}, {}
+for i, k in ipairs(class_names) do
+    for v = 0, 3 do planets[#planets + 1] = { planet_class = (i % 2 == 0) and ('"' .. k .. '"') or k, entity = v } end
+end
+planets[#planets + 1] = { planet_class = "no_such_class", entity = 1 }
+planets[#planets + 1] = { entity = 1 }
+for i, k in ipairs(keys) do species[#species + 1] = { portrait = (i % 3 == 0) and ('"' .. k .. '"') or k } end
+species[#species + 1] = {}
+species[#species + 1] = { portrait = '""' }
+local ents = {}
+for e in pairs(RENDER_MODELS.entities) do ents[#ents + 1] = e end
+table.sort(ents)
+local designs = {
+    { entity = ents[1], sections = { { entity = ents[2], turrets = { { frame = ents[3] }, { entity = "" } } } }, depth = { a = { b = { c = { d = { e = { f = { entity = ents[4] } } } } } } } },
+    { frame = ents[5], entity = 7 },
+}
+local objects = { country = { [1] = { graphical_culture = '"mammalian_01"' } }, planet = planets, species = species }
+package.loaded["engine.world"] = {
+    all = function(kind)
+        if kind == "ship_design" then return { "1", 2, 3 } end
+        local n = #objects[kind]
+        local t = {}
+        for i = 1, n do t[i] = tostring(i) end
+        return t
+    end,
+    object = function(kind, id) return objects[kind][tonumber(id)] end,
+    field = function(o, k) return o[k] end,
+}
+package.loaded["render.system"] = {
+    design_model = function(_, id)
+        if id == 3 then error("no such design") end
+        return designs[id]
+    end,
+}
+package.loaded["render.portraits"] = lua_portraits
+c = os.clock(); local wa = lua_m.world(gd, 1); t_lua = os.clock() - c
+c = os.clock(); local wb = rs_m.world(gd, 1); t_rs = os.clock() - c
+same("world", wa, wb)
+local wa2, wb2 = lua_m.world(gd, nil), rs_m.world(gd, nil)
+same("world (no player)", wa2, wb2)
+out[#out + 1] = string.format("world: %d planets, %d species; Lua %.3f s, Rust %.3f s", #planets, #species, t_lua, t_rs)
+return { total = total, lines = out }
+"#;
+
+#[test]
+fn texture_set() {
+    let e = env();
+    let lua_m = e.orig("texture_set");
+    let rs_m = e.rust("texture_set");
+    let lua_portraits = e.orig("portraits");
+    let gfx_load: Function = e.rust("gfx").get("load").unwrap();
+    let models_load: Function = e.rust("models").get("load").unwrap();
+    let f: Function = e.lua.load(TEXTURE_SET_ORACLE).set_name("=texture_set oracle").into_function().unwrap();
+    let r: Table = f.call((lua_m, rs_m, lua_portraits, gfx_load, models_load, e.gd.as_str())).unwrap();
+    for l in r.get::<Table>("lines").unwrap().sequence_values::<String>() {
+        println!("{}", l.unwrap());
+    }
+    let total: i64 = r.get("total").unwrap();
+    assert_eq!(total, 0, "differences (above)");
+}
+
+// cold loads ------------------------------------------------------------------------------------
+
+/// One side's loads in a fresh process (`COLD=lua` or `COLD=rust`; run the test once per side):
+/// gfx, models, particles and the portrait database, each timed, the game's files read for the
+/// first time by this process.
+#[test]
+fn cold() {
+    let Ok(side) = std::env::var("COLD") else { return };
+    let e = env();
+    let gd = e.gd.clone();
+    let mut total = 0.0;
+    let mut parts = Vec::new();
+    for name in ["gfx", "models", "particles", "portraits"] {
+        let m = if side == "lua" { e.orig(name) } else { e.rust(name) };
+        let (_, t) = timed(|| match name {
+            "portraits" => {
+                m.get::<Function>("db").unwrap().call::<Table>(gd.as_str()).unwrap();
+            }
+            _ => {
+                m.get::<Function>("load").unwrap().call::<Table>(gd.as_str()).unwrap();
+            }
+        });
+        total += t;
+        parts.push(format!("{name} {t:.3}"));
+    }
+    println!("cold {side}: {total:.3} s ({})", parts.join(", "));
 }

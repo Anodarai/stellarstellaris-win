@@ -17,7 +17,7 @@ use std::sync::Arc;
 use mlua::{Function, Lua, MultiValue, Result, Table, Value};
 use pdxscript::{Builder, Op};
 
-use crate::{dlc, gfx, models, particles, portraits};
+use crate::{dlc, gfx, models, particles, portraits, textureset};
 
 /// What `render.gfx`'s `load` read last in a state.
 pub struct GfxData(pub Arc<gfx::Gfx>);
@@ -52,6 +52,7 @@ pub fn register(lua: &Lua) -> Result<()> {
     preload.set("render.models", lua.create_function(|lua, _: MultiValue| models_module(lua))?)?;
     preload.set("render.particles", lua.create_function(|lua, _: MultiValue| particles_module(lua))?)?;
     preload.set("render.portraits", lua.create_function(|lua, _: MultiValue| portraits_module(lua))?)?;
+    preload.set("render.texture_set", lua.create_function(|lua, _: MultiValue| texture_set_module(lua))?)?;
     preload.set("render.newgame_dlc", lua.create_function(|lua, _: MultiValue| dlc_module(lua))?)?;
     Ok(())
 }
@@ -181,33 +182,24 @@ fn gfx_table(lua: &Lua, db: &gfx::Gfx) -> Result<Table> {
     Ok(out)
 }
 
-/// `gfx.get(block, key)` of a Lua tree: the first `key = value` of a block, the key in any case:
-/// a token's text, or a block.
-fn lua_get(block: Value, key: String) -> Result<Value> {
-    let Value::Table(block) = block else { return Ok(Value::Nil) };
-    let key = key.to_ascii_lowercase();
-    let mut i = 1;
-    loop {
-        let e: Value = block.raw_get(i)?;
-        let Value::Table(e) = e else { return Ok(Value::Nil) };
-        i += 1;
-        if !truthy(&e.raw_get::<Value>("op")?) {
-            continue;
-        }
-        let Value::Table(k) = e.raw_get::<Value>("key")? else { continue };
-        let Value::String(text) = k.raw_get::<Value>("text")? else { continue };
-        if text.as_bytes().eq_ignore_ascii_case(key.as_bytes()) {
-            let value: Value = e.raw_get("value")?;
-            if let Value::Table(v) = &value {
-                let t: Value = v.raw_get("text")?;
-                if truthy(&t) {
-                    return Ok(t);
-                }
-            }
-            return Ok(value);
-        }
-    }
-}
+/// `gfx.get(block, key)` of a Lua tree (the windows' walks of the trees the still-Lua script reader
+/// gives): the first `key = value` of a block, the key in any case: a token's text, or a block. A
+/// few Lua lines on purpose: LuaJIT runs the loop four times faster than a Rust function over
+/// mlua's stack calls (0.26 against 1.03 microseconds a call, measured); it goes with those trees.
+const GET: &str = r#"
+return function(block, key)
+    if type(block) ~= "table" then
+        return nil
+    end
+    key = key:lower()
+    for _, e in ipairs(block) do
+        if e.op and e.key and e.key.text:lower() == key then
+            return e.value.text or e.value
+        end
+    end
+    return nil
+end
+"#;
 
 fn gfx_module(lua: &Lua) -> Result<Table> {
     let m = lua.create_table()?;
@@ -220,7 +212,7 @@ fn gfx_module(lua: &Lua) -> Result<Table> {
             Ok(t)
         })?,
     )?;
-    m.set("get", lua.create_function(|_, (block, key): (Value, String)| lua_get(block, key))?)?;
+    m.set("get", lua.load(GET).set_name("=render.gfx.get").eval::<Function>()?)?;
     Ok(m)
 }
 
@@ -914,6 +906,170 @@ fn portraits_module(lua: &Lua) -> Result<Table> {
                 Ok(true)
             },
         )?,
+    )?;
+    Ok(m)
+}
+
+// ---------------------------------------------------------------------------------------------
+// render.texture_set
+
+/// `unquote`: a value as text with its quotes removed (nil and false: nothing).
+fn unquote_value(lua: &Lua, v: Value) -> Result<Option<String>> {
+    match v {
+        Value::Nil | Value::Boolean(false) => Ok(None),
+        v => Ok(Some(textureset::unquote_all(&tostring(lua, v)?))),
+    }
+}
+
+/// Every string field `entity` or `frame` of a model table, any depth (at most 6 below the top).
+fn entities_of(t: &Table, out: &mut std::collections::BTreeSet<String>, depth: u32) -> Result<()> {
+    if depth > 6 {
+        return Ok(());
+    }
+    for pair in t.pairs::<Value, Value>() {
+        let (k, v) = pair?;
+        match v {
+            Value::String(s) if matches!(&k, Value::String(k) if &*k.as_bytes() == b"entity" || &*k.as_bytes() == b"frame") && !s.as_bytes().is_empty() => {
+                out.insert(s.to_string_lossy().to_string());
+            }
+            Value::Table(inner) => entities_of(&inner, out, depth + 1)?,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn texture_set_module(lua: &Lua) -> Result<Table> {
+    let m = lua.create_table()?;
+    m.set(
+        "gui",
+        lua.create_function(|lua, _: MultiValue| {
+            let gfx_db: Value = lua.globals().get("RENDER_GFX")?;
+            let mut textures: Vec<String> = Vec::new();
+            if let Value::Table(db) = gfx_db {
+                if let Value::Table(sprites) = db.get::<Value>("sprites")? {
+                    for pair in sprites.pairs::<Value, Value>() {
+                        if let (_, Value::Table(s)) = pair? {
+                            if let Value::String(t) = s.get::<Value>("texture")? {
+                                textures.push(t.to_string_lossy().to_string());
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(textureset::gui_text(textures.iter().map(String::as_str)))
+        })?,
+    )?;
+    m.set(
+        "world",
+        lua.create_function(|lua, (game_dir, player): (String, Value)| {
+            let require: Function = lua.globals().get("require")?;
+            let world: Table = require.call("engine.world")?;
+            let system: Table = require.call("render.system")?;
+            let (w_all, w_object, w_field): (Function, Function, Function) = (world.get("all")?, world.get("object")?, world.get("field")?);
+            let mut out: Vec<String> = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            let mut add = |kind: &str, name: &str| {
+                let k = format!("{kind}\t{name}");
+                if seen.insert(k.clone()) {
+                    out.push(k);
+                }
+            };
+            let tonum_or = |v: Value| -> Value {
+                match number_of(&v) {
+                    Some(n) => Value::Number(n),
+                    None => v,
+                }
+            };
+            // the player's ships' culture
+            if truthy(&player) {
+                let pc: Value = w_object.call(("country", player.clone()))?;
+                if truthy(&pc) {
+                    let f: Value = w_field.call((pc, "graphical_culture"))?;
+                    if let Some(c) = unquote_value(lua, f)? {
+                        if !c.is_empty() {
+                            add("culture", &c);
+                        }
+                    }
+                }
+            }
+            // the ships: every design's model
+            let design_model: Function = system.get("design_model")?;
+            let pcall: Function = lua.globals().get("pcall")?;
+            let ids: Table = w_all.call("ship_design")?;
+            for id in ids.sequence_values::<Value>() {
+                let id = tonum_or(id?);
+                let r: MultiValue = pcall.call((design_model.clone(), game_dir.as_str(), id, Value::Nil))?;
+                let mut r = r.into_iter();
+                if let (Some(Value::Boolean(true)), Some(Value::Table(model))) = (r.next(), r.next()) {
+                    let mut set = std::collections::BTreeSet::new();
+                    entities_of(&model, &mut set, 0)?;
+                    for e in set {
+                        add("ship", &e);
+                    }
+                }
+            }
+            // the planets and stars: their class's entity, the planet's variant
+            let fs = stellar_script_source::FileSystem::of(&game_dir);
+            let classes = stellar_script_source::definitions(&fs, "common/planet_classes");
+            let db: Table = match lua.globals().get::<Value>("RENDER_MODELS")? {
+                Value::Table(t) => t,
+                _ => {
+                    let models: Table = require.call("render.models")?;
+                    let t: Table = models.get::<Function>("load")?.call(game_dir.as_str())?;
+                    lua.globals().set("RENDER_MODELS", t.clone())?;
+                    t
+                }
+            };
+            let (entities, meshes): (Table, Table) = (db.get("entities")?, db.get("meshes")?);
+            let first = |names: &[String]| -> Result<Option<String>> {
+                for n in names {
+                    if truthy(&entities.get::<Value>(n.as_str())?) || truthy(&meshes.get::<Value>(n.as_str())?) {
+                        return Ok(Some(n.clone()));
+                    }
+                }
+                Ok(None)
+            };
+            let pids: Table = w_all.call("planet")?;
+            for pid in pids.sequence_values::<Value>() {
+                let pid = tonum_or(pid?);
+                let p: Value = w_object.call(("planet", pid))?;
+                if !truthy(&p) {
+                    continue;
+                }
+                let class = unquote_value(lua, w_field.call::<Value>((p.clone(), "planet_class"))?)?.unwrap_or_default();
+                let mut base = None;
+                if let Some(d) = classes.get(class.as_bytes()) {
+                    base = textureset::last_entity(d.block());
+                }
+                if let Some(base) = base {
+                    let variant = number_of(&w_field.call::<Value>((p, "entity"))?).unwrap_or(0.0) as i64;
+                    let names = [format!("{base}_{:02}_entity", variant + 1), format!("{base}_01_entity"), format!("{base}_entity"), base.clone()];
+                    if let Some(ent) = first(&names)? {
+                        add("planet", &ent);
+                    }
+                }
+            }
+            // the species' portraits
+            let d = db_of(lua, &game_dir);
+            let mut keys = std::collections::BTreeSet::new();
+            let sids: Table = w_all.call("species")?;
+            for sid in sids.sequence_values::<Value>() {
+                let sid = tonum_or(sid?);
+                let s: Value = w_object.call(("species", sid))?;
+                if truthy(&s) {
+                    if let Some(k) = unquote_value(lua, w_field.call::<Value>((s, "portrait"))?)? {
+                        if !k.is_empty() {
+                            keys.insert(k);
+                        }
+                    }
+                }
+            }
+            for (kind, name) in textureset::portrait_lines(&d, &keys) {
+                add(kind, &name);
+            }
+            Ok(out.join("\n"))
+        })?,
     )?;
     Ok(m)
 }

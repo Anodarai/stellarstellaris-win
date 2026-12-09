@@ -456,6 +456,17 @@ name = "stellar-loc"
 version = "0.1.0"
 
 [[package]]
+name = "stellar-luasort"
+version = "0.1.0"
+
+[[package]]
+name = "stellar-newgame"
+version = "0.1.0"
+dependencies = [
+ "stellar-luasort",
+]
+
+[[package]]
 name = "stellar-render-data"
 version = "0.1.0"
 dependencies = [
@@ -480,6 +491,7 @@ version = "0.1.0"
 dependencies = [
  "mlua",
  "stellar-loc",
+ "stellar-newgame",
  "stellar-vfs",
  "zip",
 ]
