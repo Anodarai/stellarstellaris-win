@@ -2207,19 +2207,43 @@ M._internal = {
     property_trigger = property_trigger, holding = holding, if_chain = if_chain,
     trigger_tree = trigger_tree, trigger1 = trigger1, trigger1_rest = trigger1_rest,
     apply_ops_tree = apply_ops_tree, value_text_tree = value_text_tree,
-    -- set(name, f): the trigger / apply_ops / value_text the walker calls
+    effect_tree = effect, effect1_tree = effect1, unmodelled = unmodelled, count_script = count_script,
+    EVENT_EFFECT = EVENT_EFFECT, scopes = scopes,
+    -- set(name, f): the trigger / apply_ops / value_text / effect the walker calls
     set = function(name, f)
         if name == "trigger" then trigger = f
         elseif name == "apply_ops" then apply_ops = f
         elseif name == "value_text" then value_text = f
+        elseif name == "effect" then effect = f
         else error("eval._internal.set: " .. tostring(name)) end
     end,
 }
+-- eval.lua's own handlers, before the area modules add theirs or replace some: the Rust core
+-- (sim/src/script) takes its own version of one only while the registry still holds this one
+do
+    local function copy(t)
+        local c = {}
+        for k, v in pairs(t) do c[k] = v end
+        return c
+    end
+    M._internal.own = { TRIG = copy(TRIG), EFF = copy(EFF), LINKS = copy(LINKS), LISTS = copy(LISTS),
+        pow = M.pow, property = M.property }
+end
 -- the handlers kept by area (simscript/handlers/): added to the tables above
 require("simscript.handlers")(M)
 
-if os.getenv("STELLAR_SCRIPT_COMPILE") ~= "off" then
-    require("simscript.compile").install(M)
+-- the walker in Rust (sim/src/script, the part "script.core"; STELLAR_RUST, the store world), else
+-- the compiler (STELLAR_SCRIPT_COMPILE=off: neither, the walker above alone)
+local function lua_install(m)
+    if os.getenv("STELLAR_SCRIPT_COMPILE") ~= "off" then
+        require("simscript.compile").install(m)
+    end
+end
+local rust_ok, rust = pcall(require, "engine.rust")
+if rust_ok then
+    rust.part("script.core", lua_install)(M)
+else
+    lua_install(M)
 end
 
 return M

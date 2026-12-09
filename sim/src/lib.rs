@@ -44,6 +44,7 @@ pub mod runtime;
 pub mod save;
 pub mod script_source;
 pub mod scheduler;
+pub mod script;
 pub mod store;
 pub mod vfs;
 pub mod workers;
