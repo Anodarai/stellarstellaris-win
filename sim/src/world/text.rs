@@ -39,6 +39,10 @@ pub fn format_f5(v: f64) -> String {
 }
 
 /// `core.lua`'s `number_text(v)`: a number as the save writes it.
+///
+/// One known difference: LuaJIT 2.1's own `%f` (`lj_strfmt_num`) writes garbage for many |v|
+/// below about 4.7e-153 (`string.format("%.5f", 1e-300)` gives "828186723201256137.49931"); this
+/// writes the zero C writes. `tests/world_api.rs` leaves |v| < 2^-500 out of its comparison.
 pub fn number_text(v: f64) -> String {
     if v == v.floor() {
         return format_d(v);
@@ -88,8 +92,8 @@ fn is_space(c: u8) -> bool {
 }
 
 /// Lua's `tonumber(s)` (LuaJIT 2.1, `lj_strscan` with `STRSCAN_OPT_TONUM`): spaces around, a sign,
-/// a decimal number (`1`, `1.`, `.5`, `1e5`), a hexadecimal one (`0x1F`, `0x1.8p1`), or `inf`,
-/// `infinity`, `nan` (any case); else None.
+/// a decimal number (`1`, `1.`, `.5`, `1e5`), a hexadecimal one (`0x1F`, `0x1.8p1`), a binary
+/// one (`0b101`), or `inf`, `infinity`, `nan` (any case); else None.
 pub fn lua_tonumber(s: &[u8]) -> Option<f64> {
     let mut a = 0;
     let mut b = s.len();
@@ -127,6 +131,9 @@ fn scan_unsigned(t: &[u8]) -> Option<f64> {
     if t.len() > 2 && t[0] == b'0' && (t[1] | 0x20) == b'x' {
         return scan_hex(&t[2..]);
     }
+    if t.len() > 2 && t[0] == b'0' && (t[1] | 0x20) == b'b' {
+        return scan_bin(&t[2..]);
+    }
     // digits [. digits] [e [+-] digits], at least one digit before the exponent
     let mut i = 0;
     let mut digits = 0;
@@ -162,6 +169,19 @@ fn scan_unsigned(t: &[u8]) -> Option<f64> {
     }
     // (the grammar checked above; Rust's parse is correctly rounded, as lj_strscan is)
     std::str::from_utf8(t).ok()?.parse::<f64>().ok()
+}
+
+/// LuaJIT's binary numbers (`0b101`: `strscan_bin`): binary digits only, no point and no
+/// exponent, at most 64 after the leading zeros.
+fn scan_bin(t: &[u8]) -> Option<f64> {
+    if !t.iter().all(|&c| c == b'0' || c == b'1') {
+        return None;
+    }
+    let digits = &t[t.iter().position(|&c| c != b'0').unwrap_or(t.len())..];
+    if digits.len() > 64 {
+        return None;
+    }
+    Some(digits.iter().fold(0u64, |x, &c| (x << 1) | (c & 1) as u64) as f64)
 }
 
 fn scan_hex(t: &[u8]) -> Option<f64> {
