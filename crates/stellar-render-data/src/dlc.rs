@@ -7,7 +7,7 @@
 //! ```no_run
 //! # use stellar_render_data::dlc::*;
 //! let dlc = Dlc::new("H:/SteamLibrary/steamapps/common/Stellaris");
-//! let set = DlcSet::new(None);                         // the default DLCs
+//! let set = DlcSet::new(None::<&[&str]>);                       // the default DLCs
 //! let ok = dlc.eval_text(&set, "has_megacorp");        // a scripted trigger's name
 //! ```
 //!
