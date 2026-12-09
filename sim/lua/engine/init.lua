@@ -13,9 +13,9 @@
 -- engine.command(kind, ...), engine.report().
 
 local engine = {}
--- STELLAR_WORLD=store: the world lives in the shared store, the one copy every state reads and
--- writes (engine.store.engine_world); else as Lua tables (engine.world)
-if os.getenv("STELLAR_WORLD") == "store" then
+-- the world lives in the shared store, the one copy every state reads and writes
+-- (engine.store.engine_world); with STELLAR_WORLD=table, as Lua tables (engine.world)
+if os.getenv("STELLAR_WORLD") ~= "table" then
     require("engine.store.engine_world").install()
 end
 engine.slice = require("engine.slice")

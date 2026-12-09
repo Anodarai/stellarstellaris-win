@@ -31,10 +31,20 @@ function M.install()
     local attached, handle, bid = SW.attached, SW.handle, SW.bid
     for _, name in ipairs(READERS) do
         local s, t = SW[name], TW[name]
-        SW[name] = function(obj, ...)
-            if rawtype(obj) == "table" then return t(obj, ...) end
-            if s then return s(obj, ...) end
-            return nil
+        if name == "path" then
+            SW[name] = function(obj, ...)
+                if rawtype(obj) == "table" then return t(obj, ...) end
+                if s then return s(obj, ...) end
+                return nil
+            end
+        else
+            -- (the others take the block and at most a key: no vararg, which costs a call and
+            -- stopped the JIT's traces through the readers)
+            SW[name] = function(obj, key)
+                if rawtype(obj) == "table" then return t(obj, key) end
+                if s then return s(obj, key) end
+                return nil
+            end
         end
     end
     for _, name in ipairs(WRITERS) do

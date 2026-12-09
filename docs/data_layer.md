@@ -730,7 +730,7 @@ generator's position, for comparing a serial run with a parallel one.
 
 The copy of section 12 is the wrong shape for parallel work: the main state keeps the world as Lua
 tables and the workers read a copy, so each phase on the workers pays a sync before and a merge
-after. With `STELLAR_WORLD=store` the main state's `engine.world` is the store itself
+after. In the store world (the default; `STELLAR_WORLD=table` keeps section 12's) the main state's `engine.world` is the store itself
 (`store/engine_world.lua` installs `engine.store.world` before the engine loads): the save is parsed
 into the store (0.2 s), there is no table world, and every state can read and write the one world
 in place.
@@ -755,8 +755,13 @@ in place.
 - **Parity.** The 180-day gate is identical to the table world's (723,928 / 12,466, 4,723,614
   draws, 0 errors), and the world written after 180 days differs in one value (`-0.` against `0`,
   a stored research value) and in quotes the store does not keep yet. Day 66 is identical.
-- **Not done.** Serial speed: 50 s against 28 s for 180 days (entry views are allocated per read,
-  writes to held tables go to both). The phases on the workers still use the copy of section 12;
+- **Speed.** The store world is the default since 2026-12-09: 180 days serial (humanorder3 2200)
+  take 98.3 s of CPU against the table world's 106.0 s. Its reads go through number arrays over
+  the regions (`S.E32`, `E8`, `EN`, `B32`) and a handle carries its block id (`h.bid`), so a read
+  makes no garbage even where a trace does not compile (an FFI struct field read interpreted is a
+  new cdata each time: 528 ns and 133 bytes a field read before, 289 ns and none now; compiled,
+  7-8 ns either way). Entry views (`ipairs(h)`, `h[i]`) still allocate: hot code finds by key.
+- **Not done.** The phases on the workers still use the copy of section 12;
   next they read and write this world directly (an AI country's own block written in place by the
   worker that decides for it, its commands as records in a block of the store), and the copy,
   its sync and its text are removed. Since the handles changed, that copy-based AI path no longer
@@ -777,7 +782,7 @@ in place.
 | `store/worker.lua` | a worker's jobs (`part`, `engine`, `attitudes`, `ai`, and benchmarks) |
 | `store/full.lua`, `store/parallel.lua`, `store/modifiers.lua` | the whole world's copy, the phases on the workers, the modifier values in the store |
 | `STELLAR_PARALLEL=<phases>` | the phases on the workers (`attitudes`, `ai`; `all`) |
-| `STELLAR_WORLD=store` | the main state's world in the store (section 13; the table world by default) |
+| `STELLAR_WORLD=table` | the main state's world as Lua tables (section 12); by default it is in the store (section 13). The Rust parts need the store |
 | `store/engine_world.lua` | the store as `engine.world` for the main state |
 | `store/live.lua` | the write marks: `live.touch(store, id)`, called by the modules that write what the mirror holds (section 9) |
 | `store/bench.lua` | the round trip, the microbenchmarks, the heap |
@@ -786,7 +791,7 @@ in place.
 | `STELLAR_STORE_CHECK=1` | every unmarked mirrored object compared with the table world before each pass; the stale ones counted by store and key (in the bridge's report) and brought in |
 | `STELLAR_STORE_SYNC=all` | every mirrored object brought in every day (the first version) |
 | `STELLAR_STORE_DEFS=all` | every folder of definitions in the store (by default only the six exploration reads) |
-| `STELLAR_STORE_SCALE=f` | the regions' capacities times f (default 1; 0.25 on Windows, which commits a large allocation at once) |
+| `STELLAR_STORE_SCALE=f` | the regions' capacities times f (default 1 everywhere; Windows commits them at once, about 2.5 GB of commit charge) |
 | `STELLAR_STORE_PROF=1` | the parts' functions timed, per state |
 
 Scripts used for the numbers (on hippo's share, `tmp_sim/`): `store_bench.lua`, `store_check.lua`,

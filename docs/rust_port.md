@@ -31,7 +31,7 @@ standing alone is therefore impossible. The port goes **phase by phase over a sh
 
 ## 2. Strategy: a strangler over the shared store
 
-- **One world, shared by both languages.** `STELLAR_WORLD=store` already keeps the world in the
+- **One world, shared by both languages.** The store world (the default) keeps the world in the
   shared store: plain memory allocated by `sim/src/store.rs`, with the layout in
   `sim/lua/engine/store/core.lua`; see `docs/data_layer.md` sections 2-4 and 13. Rust code reads and
   writes the same blocks the remaining Lua does, so nothing is copied. Every Rust port runs in
@@ -154,7 +154,7 @@ How to move one phase, engine function or handler from Lua to Rust. The worked e
    end)
    ```
    `rust.part(name, lua_fn)` returns the Rust function when `STELLAR_RUST` selects the part and the
-   world is the store (`STELLAR_WORLD=store`), else `lua_fn`. For a phase, `rust.has(name)` says
+   world is the store (the default; not `STELLAR_WORLD=table`), else `lua_fn`. For a phase, `rust.has(name)` says
    whether to call the Rust one.
 4. **Prove it runs**: `run 2` with the store settings (5.6) prints the switch's line in
    `engine.report()`: `rust: STELLAR_RUST=all; parts: systems.count_down rust; Rust calls:
@@ -173,8 +173,8 @@ How to move one phase, engine function or handler from Lua to Rust. The worked e
 
 - `STELLAR_RUST`, read once at load: unset or `all`, every Rust part; `none`, none; else a comma
   list of names, a name ending in `*` a prefix (`phase:daily.*`).
-- A Rust part is taken only with `STELLAR_WORLD=store`, unless its Lua is gone (then it is always
-  taken, and the table world cannot run it).
+- A Rust part is taken only in the store world (the default; not with `STELLAR_WORLD=table`),
+  unless its Lua is gone (then it is always taken, and the table world runs without it).
 - Names: an engine function by its module and name (`systems.count_down`), a phase as
   `phase:<kind>.<name>`, a handler as `trigger:<name>` / `effect:<name>` (stream S fixes these).
 - `RUST.port[name] = { kind, call, doc }` on the Lua side; `RUST.port_calls()` counts calls per
@@ -300,12 +300,14 @@ thread per phase when the last Lua is gone (stream T decides).
 
 ### 5.6 Running it on Windows
 
-- `STELLARIS_DIR=H:\SteamLibrary\steamapps\common\Stellaris`, `STELLAR_WORLD=store`.
-- `STELLAR_STORE_SCALE=1`: Windows' default of 0.25 fills the store's index region (region 2)
-  while loading a 2200 save ("the store is full (region 2)").
-- `STELLAR_WORKERS=0`: with workers, exploration's worker pool fails in store mode
-  (`store/world.lua:149 attempt to index upvalue 'B'` in `find_stores`, from a worker). Not fixed;
-  the gate runs without workers anyway (a pool takes countries in the order threads get there).
+- `STELLARIS_DIR=H:\SteamLibrary\steamapps\common\Stellaris`. The store world is the default;
+  `STELLAR_WORLD=table` runs the table world (the Lua twins of the Rust parts that still have one).
+- The store's capacities are the same on Windows as on Linux (`STELLAR_STORE_SCALE`, default 1):
+  Windows commits them at once, about 2.5 GB of commit charge that takes no memory until touched.
+  A quarter of them (the old Windows default) fills the index region while loading a 2200 save.
+- Exploration's worker pool runs in the store world (a worker's store world attaches itself on
+  first use). The gate still runs without workers (`STELLAR_WORKERS=0`): a pool takes countries
+  in the order threads get there.
 - A worktree needs the pdxscript submodule:
   `git -c protocol.file.allow=always submodule update --init --reference <main checkout>/lib/stellar-lua-pdxscript lib/stellar-lua-pdxscript`.
 - `os.getenv` in LuaJIT reads the C runtime's copy of the environment, made at start-up:
@@ -381,17 +383,33 @@ setting (19.2–21.2 s for 30 days), so it is not seen there.
 - **A part is chosen once**, at the Lua module's load: a part selected by `STELLAR_RUST` cannot be
   switched mid-run.
 
-### 5.9 Deleting the Lua: open
+### 5.9 Deleting the Lua
 
-A Rust part needs the store world (`STELLAR_WORLD=store`). The default is still the table world
-(the store world took 50 s against 28 s for 180 days, docs/data_layer.md), and the Lua tests in
-`sim/tests/*.rs` run in it. Deleting a part's Lua now would leave the default run without that
-part (no countdowns). Until the store world is the default, a part keeps its Lua twin, used only by
-the table world, and `rust.part` picks the Rust one in the store world. The countdowns are ready to
-delete (`systems.lua`'s `count_down_flags` and `count_down_modifiers`; their notes are already in
-`countdown.rs`), with the golden records of 5.4 for the gate afterwards. Making the store world
-the default (its speed, and exploration's worker pool in store mode, 5.6) is the coordinating
-session's decision.
+The store world is the default (2026-12-09): unset `STELLAR_WORLD` is the store, `table` opts out.
+On humanorder3 2200.01.01, 180 days serial, the store world now takes 98.3 s of CPU against the
+table world's 106.0 s (before: 131.2 s against 122.4 s; the "50 s against 28 s" of
+docs/data_layer.md did not reproduce). What closed it: the store's reads make no garbage when a
+trace does not compile (number arrays over the regions instead of FFI struct fields; a field read
+interpreted 528 ns and 133 bytes, now 289 ns and none), `diplomacy.community` by its key, no
+closures in hot functions, `path` without a table per call. `daily.colonies_serial` is now 36.0 s
+in both worlds.
+
+A part's Lua twin is deleted once its gate passes against a golden recorded with the Lua (5.4).
+The countdowns' Lua is gone (`systems.lua`; their notes are in `countdown.rs`): 40 days against
+the golden `humanorder3_2200_40_462` (4.6.2 game files), identical. A part without Lua always runs
+in Rust; with `STELLAR_WORLD=table` it reads the store, not the tables, so the table world runs
+without it (no countdowns there). The table world is kept only as a fallback for now.
+
+Goldens depend on the game files: the 4.6.2 update (2026-12-09) changed day 1 (`free_housing`),
+so the goldens recorded on 4.6.1 (`humanorder3_2200_10`, `_40`) are stale; use `_40_462`. It was
+recorded again after `savegame.prepare` was fixed (the store world wrote the loaded save's `date`
+and `random_count` into the head); `_40_462_stalehead` is the earlier one, the countdowns' gate.
+
+`sim/tests/*.rs` in the store world (with `STELLAR_SAVE` set to the 2200 save; the default 2210
+autosave is not on every machine): all pass but `savefmt::a_save_the_game_wrote_is_written_back_as_the_game_wrote_it`
+(4,921 of 3.2 million lines in another layout, the same in the table world) and, in the library,
+`vfs::tests::mounts_override_replace_and_sort` (NTFS) and the two `preempt` slice tests, whose
+1.5 ms limit a busy machine misses (slices of 1.6-4.1 ms seen).
 
 ## 6. Status
 
@@ -399,7 +417,7 @@ Branch `rust-port` (local only, never pushed) collects the finished parts.
 
 | Part | Session / branch | State |
 |---|---|---|
-| P platform and world | `claude/rust-port-platform-a7719c`, merged | done: world API (`sim/src/world`, `tests/world_api.rs`), switch (`sim/src/port`, `engine/rust.lua`), parity gate with goldens (`examples/parity.rs`), slicing for Rust parts, countdowns in Rust (40 days identical); the Lua twin kept until the store world is the default (5.9) |
+| P platform and world | `claude/rust-port-platform-a7719c` | done: world API (`sim/src/world`, `tests/world_api.rs`), switch (`sim/src/port`, `engine/rust.lua`), parity gate with goldens (`examples/parity.rs`), slicing for Rust parts, countdowns in Rust (40 days identical). Task 2: the store world is the default and 7% faster than the table world serially; exploration's workers run in it; the countdowns' Lua is deleted (5.9) |
 | X pdxscript (`crates/pdxscript`) | `claude/rust-port-pdxscript-4e87d0`, merged | done: 0 differences from the Lua on fuzz, 5,008 game files (60.6 MB) and 18 saves (2.1 GB); 13-26x faster. Not ported: the reader's `inline_script` callback (X2 takes it) |
 | G modifier graph (`crates/stellar-graph`) | `claude/rust-port-graph-8d0e91`, merged | done: bit-identical to LuaJIT in 4 oracles (23M values), the same 46,918 modifier types on 4.6.1, faster on every bench phase. Its `set_yield` blocks inside a callback; the sim's Rust parts stop by returning (5.5), so wiring it needs steps or a thread of its own |
 | L localisation (`crates/stellar-loc`) | coordinator, `rust-port-loc`, merged | done and wired: `sim/src/loc.rs` serves `engine.localisation`, `render.loctext` and `render.names` from the crate (`package.preload`); the three Lua modules (520 lines) are deleted. 0 differences against them in one VM on all 155,266 keys; load 0.15 s against 0.54 s; `has` costs about 0.5 us a call (the Lua-to-Rust boundary) |

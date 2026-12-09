@@ -38,10 +38,12 @@ W.KINDS = {
 }
 
 local E, B
+local E32, E8, B32         -- the regions as number arrays (engine.store.core: reads make no garbage)
 local handle_t = S.handle_t
 local function attach()
     S.attach()
     E, B = S.E, S.B
+    E32, E8, B32 = S.E32, S.E8, S.B32
 end
 
 -- one handle per block (interned): caches keyed by a block find it again
@@ -49,13 +51,13 @@ local handles = {}
 local function handle(bid)
     local h = handles[bid]
     if h == nil then
-        h = handle_t(B + bid)
+        h = handle_t(B + bid, bid)
         handles[bid] = h
     end
     return h
 end
 local function bid_of(h)
-    return tonumber(h.p - B)
+    return h.bid
 end
 W.handle, W.bid = handle, bid_of
 function W.is_block(v)
@@ -65,10 +67,10 @@ end
 -- W.count(h) -> the number of the block's entries; W.key(h) -> the block's id, a key for caches
 -- (engine.world.count / key)
 function W.count(h)
-    return h.p.count
+    return B32[h.bid * 4 + 1]
 end
 function W.key(h)
-    return tonumber(h.p - B)
+    return h.bid
 end
 
 local TEXT, NUMBER, BLOCK = S.TEXT, S.NUMBER, S.BLOCK
@@ -87,8 +89,7 @@ S.block_value = block_value
 
 -- the value of entry i: a token's (number or text), or a block's handle
 local function value(i)
-    local e = E[i]
-    if e.kind == BLOCK then return block_value(e.v.u.a) end
+    if E8[i * 16 + 4] == BLOCK then return block_value(E32[i * 4 + 2]) end
     return token(i)
 end
 
@@ -170,6 +171,8 @@ end
 -- W.find_stores(root, visit) over a store tree, as engine.world.find_stores over a Lua tree;
 -- returns the top-level entries (their indexes) that held no store
 function W.find_stores(root, visit)
+    -- (a worker reaches this through engine.store.objects without ever attaching this module)
+    if B == nil then attach() end
     local plain = {}
     local function walk(bid, path, key, depth)
         if is_store(bid) then
@@ -256,8 +259,7 @@ function W.fields(obj, key)
     local n = 0
     while i do
         n = n + 1
-        local e = E[i]
-        out[n] = e.kind == BLOCK and block_value(e.v.u.a) or text(i)
+        out[n] = E8[i * 16 + 4] == BLOCK and block_value(E32[i * 4 + 2]) or text(i)
         i = find_next(bid, k, i)
     end
     return out
@@ -267,10 +269,11 @@ end
 function W.list(block)
     local out, n = {}, 0
     if W.is_block(block) then
-        local b = block.p
-        for i = b.first, b.first + b.count - 1 do
-            local e = E[i]
-            if e.op == 0 and (e.kind == TEXT or e.kind == NUMBER) then
+        local bid = block.bid
+        local first = B32[bid * 4]
+        for i = first, first + B32[bid * 4 + 1] - 1 do
+            local kind = E8[i * 16 + 4]
+            if E8[i * 16 + 5] == 0 and (kind == TEXT or kind == NUMBER) then
                 n = n + 1
                 out[n] = text(i)
             end
@@ -283,12 +286,12 @@ end
 function W.blocks(block)
     local out, n = {}, 0
     if W.is_block(block) then
-        local b = block.p
-        for i = b.first, b.first + b.count - 1 do
-            local e = E[i]
-            if e.op == 0 and e.kind == BLOCK then
+        local bid = block.bid
+        local first = B32[bid * 4]
+        for i = first, first + B32[bid * 4 + 1] - 1 do
+            if E8[i * 16 + 5] == 0 and E8[i * 16 + 4] == BLOCK then
                 n = n + 1
-                out[n] = block_value(e.v.u.a)
+                out[n] = block_value(E32[i * 4 + 2])
             end
         end
     end
@@ -299,14 +302,13 @@ end
 -- value (a token's text, or a block) (engine.world.statements)
 function W.statements(h)
     if not W.is_block(h) then return function() return nil end end
-    local b = h.p
-    local i, last = b.first - 1, b.first + b.count - 1
+    local first = B32[h.bid * 4]
+    local i, last = first - 1, first + B32[h.bid * 4 + 1] - 1
     return function()
         while i < last do
             i = i + 1
-            local e = E[i]
-            if e.op ~= 0 then
-                return S.str(e.key), (e.kind == BLOCK and block_value(e.v.u.a) or text(i))
+            if E8[i * 16 + 5] ~= 0 then
+                return S.str(E32[i * 4]), (E8[i * 16 + 4] == BLOCK and block_value(E32[i * 4 + 2]) or text(i))
             end
         end
         return nil
@@ -341,9 +343,13 @@ function W.to_table(h)
     return to_table(bid_of(h))
 end
 
+-- (the keys through select, not a table of them: no garbage per call; a nil key ends the path
+-- there, as ipairs over them did)
 function W.path(obj, ...)
     local v = obj
-    for _, k in ipairs({ ... }) do
+    for i = 1, select("#", ...) do
+        local k = (select(i, ...))
+        if k == nil then return v end
         -- a block handle, or an overlay's Lua table (W.field is the worker's dispatching one then)
         if type(v) ~= "table" and not W.is_block(v) then return nil end
         v = W.field(v, k)
@@ -825,13 +831,13 @@ end
 
 -- W.same(a, b): whether a and b are the same block of the world (a handle, or a Lua table a writer
 -- put into the store: engine.store.engine_world)
+local function same_id(x)
+    if type(x) == "table" then return attached[x] end
+    if W.is_block(x) then return bid_of(x) end
+    return nil
+end
 function W.same(a, b)
-    local function id(x)
-        if type(x) == "table" then return attached[x] end
-        if W.is_block(x) then return bid_of(x) end
-        return nil
-    end
-    local ia, ib = id(a), id(b)
+    local ia, ib = same_id(a), same_id(b)
     if ia and ib then return ia == ib end
     return rawequal(a, b)
 end

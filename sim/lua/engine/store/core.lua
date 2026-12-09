@@ -70,6 +70,12 @@ local FULL = 4294967295
 local CHUNK_E, CHUNK_B, CHUNK_I = 65536, 16384, 16384
 
 local H, E, B, IX           -- the header and the regions (they never move)
+-- the same regions as arrays of numbers: an entry i is E32[4i] (key), E8[16i+4] (kind), E8[16i+5]
+-- (op), E8[16i+6] (flags), E32[4i+2] (v.u.a), E32[4i+3] (v.u.b), EN[2i+1] (v.num); a block b is
+-- B32[4b] (first), B32[4b+1] (count), B32[4b+2] (cap), B32[4b+3] (index). The reads go through these:
+-- interpreted, a struct field (E[i], e.v, e.v.u) is a new cdata each time, a number array's element
+-- a plain number (no garbage); compiled, both are the same load.
+local E32, E8, EN, B32
 local STR, SID, NUM, NEG = {}, {}, {}, {}
 S.STR = STR
 local A                     -- this state's allocation chunks (pdx_alloc)
@@ -86,6 +92,9 @@ function S.attach(ptr)
     H = ffi.cast("pdx_store *", ptr)
     E, B, IX = H.entries, H.blocks, H.index
     S.H, S.E, S.B, S.IX = H, E, B, IX
+    E32, E8, EN = ffi.cast("uint32_t *", E), ffi.cast("uint8_t *", E), ffi.cast("double *", E)
+    B32 = ffi.cast("uint32_t *", B)
+    S.E32, S.E8, S.EN, S.B32 = E32, E8, EN, B32
     if RUST and RUST.worker_index == nil then
         -- the main state: its chunks in the store, shared with the Rust world
         local off = tonumber(H.counters[SLOT_MAIN_ALLOC])
@@ -364,14 +373,13 @@ end
 local scan
 -- the first entry of key k (an id) in block bid, or nil
 local function find(bid, k)
-    local b = B[bid]
-    local ix = b.index
+    local ix = B32[bid * 4 + 3]
     if ix ~= 0 then
         local mask = IX[ix]
         local s = ix + 1 + 2 * band(k, mask)
-        if IX[s] == k then return b.first + IX[s + 1] end
+        if IX[s] == k then return B32[bid * 4] + IX[s + 1] end
         s = ix + 1 + 2 * band(rshift(tobit(k * 40503), 5), mask)
-        if IX[s] == k then return b.first + IX[s + 1] end
+        if IX[s] == k then return B32[bid * 4] + IX[s + 1] end
         return nil
     end
     return scan(bid, k)
@@ -385,19 +393,18 @@ function scan(bid, k)
         build_index(bid)
         return find(bid, k)
     end
-    local b = B[bid]
-    for i = b.first, b.first + b.count - 1 do
-        if E[i].key == k and E[i].op ~= 0 then return i end
+    local first = B32[bid * 4]
+    for i = first, first + B32[bid * 4 + 1] - 1 do
+        if E32[i * 4] == k and E8[i * 16 + 5] ~= 0 then return i end
     end
     return nil
 end
 
 -- the next entry of key k after entry i in block bid, or nil
 local function find_next(bid, k, i)
-    local b = B[bid]
-    local last = b.first + b.count - 1
+    local last = B32[bid * 4] + B32[bid * 4 + 1] - 1
     for j = i + 1, last do
-        if E[j].key == k then return j end
+        if E32[j * 4] == k then return j end
     end
     return nil
 end
@@ -409,11 +416,10 @@ S.find_next = find_next
 -- the value of entry i as world.field gives it: a number when it reads as one, else the text; for
 -- a block its id (as a number: callers that need to tell a block from a number use S.kind)
 local function token(i)
-    local e = E[i]
-    local k = e.kind
-    if k == NUMBER then return e.v.num end
+    local k = E8[i * 16 + 4]
+    if k == NUMBER then return EN[i * 2 + 1] end
     if k == TEXT then
-        local id = e.v.u.a
+        local id = E32[i * 4 + 2]
         local n = NUM[id]
         if n == nil then n = num_of(id) end
         if n then return n end
@@ -425,9 +431,12 @@ S.token = token
 
 -- the text of a token entry (as written in the save)
 local function text(i)
-    local e = E[i]
-    if e.kind == NUMBER then return number_text(e.v.num) end
-    if e.kind == TEXT then return STR[e.v.u.a] or str(e.v.u.a) end
+    local k = E8[i * 16 + 4]
+    if k == NUMBER then return number_text(EN[i * 2 + 1]) end
+    if k == TEXT then
+        local id = E32[i * 4 + 2]
+        return STR[id] or str(id)
+    end
     return nil
 end
 S.text = text
@@ -854,30 +863,31 @@ S.entry_table = entry_table
 -- a block handle (engine.store.world): a struct holding the block's pointer, so that h[i], #h,
 -- ipairs(h) and == go through these metamethods (a number index on a pointer would be pointer
 -- arithmetic: the record of another block)
-ffi.cdef("typedef struct { pdx_block *p; } pdx_handle;")
+-- (and its id, so that reading it makes no garbage: interpreted, h.p - B is two new cdata)
+ffi.cdef("typedef struct { pdx_block *p; uint32_t bid; } pdx_handle;")
 S.handle_t = ffi.typeof("pdx_handle")
 local function next_entry(h, j)
     j = j + 1
-    local b = h.p
-    if j > b.count then return nil end
-    return j, entry_table(b.first + j - 1, tonumber(b - B), j)
+    local bid = h.bid
+    if j > B32[bid * 4 + 1] then return nil end
+    return j, entry_table(B32[bid * 4] + j - 1, bid, j)
 end
 ffi.metatype("pdx_handle", {
     -- h[k]: entry k as a read-only view (a table of the pdxscript form: changing it changes nothing;
     -- the world's writers change the store), nil for anything else
     __index = function(h, k)
         if type(k) == "number" then
-            local b = h.p
-            if k >= 1 and k <= b.count then return entry_table(b.first + k - 1, tonumber(b - B), k) end
+            local bid = h.bid
+            if k >= 1 and k <= B32[bid * 4 + 1] then return entry_table(B32[bid * 4] + k - 1, bid, k) end
         end
         return nil
     end,
-    __len = function(h) return h.p.count end,
+    __len = function(h) return B32[h.bid * 4 + 1] end,
     __ipairs = function(h) return next_entry, h, 0 end,
     __pairs = function(h) return next_entry, h, 0 end,
-    __eq = function(a, b) return ffi.istype(S.handle_t, a) and ffi.istype(S.handle_t, b) and a.p == b.p end,
-    __tostring = function(h) return "block " .. tonumber(h.p - B) end,
+    __eq = function(a, b) return ffi.istype(S.handle_t, a) and ffi.istype(S.handle_t, b) and a.bid == b.bid end,
+    __tostring = function(h) return "block " .. h.bid end,
 })
-S.block_value = function(a) return S.handle_t(B + a) end
+S.block_value = function(a) return S.handle_t(B + a, a) end
 
 return S

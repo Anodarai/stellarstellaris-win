@@ -234,7 +234,7 @@ end
 -- brought in. STELLAR_STORE_SYNC=all brings every object in every day (the first version).
 
 local live = require("engine.store.live")
-local STORE_WORLD = os.getenv("STELLAR_WORLD") == "store"
+local STORE_WORLD = os.getenv("STELLAR_WORLD") ~= "table"
 
 local SYNC_ALL = os.getenv("STELLAR_STORE_SYNC") == "all"
 Bm.stats.stale, Bm.stats.stale_ids, Bm.stats.synced, Bm.stats.checked = {}, {}, 0, 0
@@ -302,7 +302,7 @@ local LIVE = {}   -- store name -> the number of live objects last published
 function Bm.sync()
     local t0 = RUST.clock()
     if STORE_WORLD then
-        -- the world is in the store (STELLAR_WORLD=store): exploration reads its blocks in place and
+        -- the world is in the store (not STELLAR_WORLD=table): exploration reads its blocks in place and
         -- the workers write each country's own lists there; no mirror, nothing to sync or publish
         -- (engine.store.objects finds an object through its store's own block)
         live.take()

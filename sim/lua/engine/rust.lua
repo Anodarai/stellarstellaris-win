@@ -6,7 +6,8 @@
 -- (RUST.port); a Lua module asks for one where it would define or call its own:
 --
 --   local rust = require("engine.rust")
---   local count_down = rust.part("systems.count_down", lua_count_down)
+--   local f = rust.part("module.name", lua_f)          -- a part with its Lua twin
+--   local count_down = rust.part("systems.count_down") -- a part whose Lua is gone
 --
 -- and gets the Rust one when STELLAR_RUST selects it, else its own. STELLAR_RUST, read once at
 -- load: unset or "all" every Rust part; "none" none; else a comma list of names, where a name
@@ -45,7 +46,7 @@ end
 
 -- the Rust parts work on the world in the store (sim/src/world): with the table world they are not
 -- taken while a Lua twin is there
-local store_world = os.getenv("STELLAR_WORLD") == "store"
+local store_world = os.getenv("STELLAR_WORLD") ~= "table"
 local ports = (RUST and RUST.port) or {}
 
 -- a stepped part's Rust function, driven to its end
