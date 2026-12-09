@@ -2,17 +2,21 @@
 
 Game creation (`sim/lua/engine/newgame`, 6.3k lines of Lua) in Rust: part of stream E of the Rust
 port (`docs/rust_port.md`). It starts with the parts that need nothing else of the engine.
-`sim/src/newgame.rs` serves the two geometry modules to the Lua under their old names
-(`engine.newgame.triangle`, `engine.newgame.delaunay`), and the Lua files are deleted:
+`sim/src/newgame.rs` and `sim/src/newgame_galaxy.rs` serve them to the Lua under their old names
+(`engine.newgame.triangle`, `.delaunay`, `.galaxy`, `.lanes`), and the Lua files are deleted. The
+galaxy steps draw through the Lua streams (`Draw`), so the draws stay where the rest of game
+creation, still Lua (`rng.lua` and `fixed.lua` too), sees them:
 
 | Lua (deleted) | Rust |
 |---|---|
 | `newgame/triangle.lua` (459 lines) | `triangle::edges`: Triangle's divide-and-conquer Delaunay, in Triangle's edge order |
 | `newgame/delaunay.lua` (176 lines) | `delaunay::{triangulate, edges, relax}`: Bowyer-Watson and the one Lloyd relaxation |
+| `newgame/galaxy.lua` (474 lines) | `galaxy::{parameters, stars, nebulas, galactic_map, clusters, place_empires, resource_clusters, radius}` |
+| `newgame/lanes.lua` (522 lines) | `lanes::{partition, hyperlanes}`, with `rng` (`noise32`, `Stream`, the `Draw` trait) and `fixed` (the Lua's `fixed.lua` arithmetic in `f64`) |
 | `table.sort` (LuaJIT's `auxsort`, `sim/src/table_sort.lua`) | `luasort::sort_by` (the shared `crates/stellar-luasort`): the same comparisons in the same order, so ties come out as in the Lua |
 
-The rest of game creation goes into this crate as the engine is ported: stars, partitions, lanes,
-empires and the start, with `newgame/rng.lua`.
+The rest of game creation goes into this crate as the engine is ported: the empires, the systems'
+initializers and the start (they run script), with `newgame/rng.lua` and `fixed.lua`.
 
 ## The oracle
 
@@ -43,3 +47,16 @@ can start a triangle at another corner and change its circumcentre in the last b
 found no such case.
 
 `sim/tests/newgame_modules.rs` checks the modules as the Lua sees them, without the Lua.
+
+## Galaxy and lanes
+
+`galaxy.lua` and `lanes.lua` were compared before they were deleted (2026-12-09, 4.6.2):
+- sixteen new games from `sim/examples/newgame.rs` (`--days 0 --start-script no`; tiny to huge,
+  every shape: elliptical, spiral 2/3/4/6, ring, bar, starburst, cartwheel, spoked; hyperlane
+  densities 0.5, 1, 2 and 3) wrote byte-identical saves and step summaries with the Lua and with
+  the crate; the hyperlanes step went from 0.03 s to 0.00 s on huge;
+- `sim/tests/newgame_galaxy.rs` ran every step on three made-up scenarios (elliptical, two arms,
+  a ring with random starts and the partition methods swapped) with the Rust modules and with
+  copies of the Lua in one VM: the same results, line for line. It keeps their hashes; with
+  `NEWGAME_LUA` set to a folder with the copies (`git show 5c3a56b:sim/lua/engine/newgame/galaxy.lua`,
+  `lanes.lua`) it compares with them again.

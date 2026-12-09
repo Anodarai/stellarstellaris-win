@@ -67,6 +67,9 @@ check("not numbers", pcall(triangle.edges, { 1, "x" }, { 1, 2 }), false)
 check("ys too short", pcall(triangle.edges, { 1, 2 }, { 1 }), false)
 check("not a triangulation", pcall(delaunay.edges, {}), false)
 check("relax without one", pcall(delaunay.relax, xs, ys, {}, 0, 1), false)
+check("relax, too few points", pcall(delaunay.relax, { 0, 1000 }, { 0, 0 }, t, -50000, 50000), false)
+local lx = delaunay.relax({ 0, 1000, 1000, 0, 500, 9 }, { 0, 0, 1000, 1000, 500, 9 }, t, -50000, 50000)
+check("relax, extra points left out", #lx, 5)
 
 -- a reload that clears package.loaded finds them again
 package.loaded["engine.newgame.triangle"] = nil

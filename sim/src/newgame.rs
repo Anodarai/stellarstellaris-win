@@ -26,12 +26,14 @@ impl UserData for Triangulation {
     }
 }
 
-/// Registers the two modules in `package.preload`.
+/// Registers the modules in `package.preload` (with `newgame_galaxy`'s two).
 pub fn register(lua: &Lua) -> mlua::Result<()> {
     let preload: Table = lua.globals().get::<Table>("package")?.get("preload")?;
     preload.set("engine.newgame.triangle", lua.create_function(|lua, _: MultiValue| triangle_module(lua))?)?;
     preload.set("engine.newgame.delaunay", lua.create_function(|lua, _: MultiValue| delaunay_module(lua))?)?;
-    Ok(())
+    // engine.newgame.galaxy and engine.newgame.lanes
+    crate::newgame_galaxy::register(lua)
+
 }
 
 /// The points of `xs` and `ys`: `#xs` of each, as the Lua read them.
@@ -93,7 +95,13 @@ fn delaunay_module(lua: &Lua) -> mlua::Result<Table> {
         "relax",
         lua.create_function(|lua, (xs, ys, t, lo, hi): (Table, Table, AnyUserData, f64, f64)| {
             let (px, py) = points(&xs, &ys)?;
-            let (nx, ny) = delaunay::relax(&px, &py, &t.borrow::<Triangulation>()?.0, lo, hi);
+            let t = t.borrow::<Triangulation>()?;
+            // the Lua read t.n points of xs and ys (a shorter list was an error there too)
+            let n = t.0.n;
+            if px.len() < n {
+                return Err(mlua::Error::runtime(format!("delaunay.relax: {} points for a triangulation of {n}", px.len())));
+            }
+            let (nx, ny) = delaunay::relax(&px[..n], &py[..n], &t.0, lo, hi);
             Ok((sequence(lua, &nx)?, sequence(lua, &ny)?))
         })?,
     )?;

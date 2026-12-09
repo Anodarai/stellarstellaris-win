@@ -607,8 +607,8 @@ starts: `RecalculateCachedData`; the cosmic storm names (C); the global ship des
 | `engine.newgame.delaunay` | Delaunay triangulation (Bowyer-Watson) and one Lloyd relaxation (Triangle's part); in Rust, `crates/stellar-newgame` (`sim/src/newgame.rs`) |
 | `engine.newgame.triangle` | Triangle's divide and conquer, for its edge order (the neighbour lists, the hyperlanes); in Rust, the same crate |
 | `scenario.lua` | the setup scenario, the shape, the defines, the scripted variables, the settings |
-| `galaxy.lua` | the parameters, stars, nebulas, the galactic map's neighbours, start clusters, empire placement, resource clusters |
-| `lanes.lua` | partitions and hyperlanes (5.6, 5.7) |
+| `engine.newgame.galaxy` | the parameters, stars, nebulas, the galactic map's neighbours, start clusters, empire placement, resource clusters; in Rust, `crates/stellar-newgame` (`sim/src/newgame_galaxy.rs`) |
+| `engine.newgame.lanes` | partitions and hyperlanes (5.6, 5.7); in Rust, the same crate |
 | `systems.lua` | the initializers: picks, spawn chances, trees and neighbours, star classes, planets, moons, belts, names (6.2, 6.3) |
 | `planetgen.lua` | a new planet's modifiers and deposits (6.3), with a planet-scope trigger evaluator and the MTTH |
 | `empires.lua` | designs, the empires' systems, home planets, and their objects (6.4) |
