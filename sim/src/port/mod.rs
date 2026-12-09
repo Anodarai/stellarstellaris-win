@@ -113,10 +113,14 @@ pub trait Steps {
 
 type Call = Rc<dyn Fn(&mut Cx, MultiValue) -> mlua::Result<MultiValue>>;
 type Start = Rc<dyn Fn(&mut Cx, MultiValue) -> mlua::Result<Box<dyn Steps>>>;
+type RawCall = Rc<dyn Fn(&Lua, MultiValue) -> mlua::Result<MultiValue>>;
 
 enum Kind {
     Function(Call),
     Stepped(Start),
+    /// called with the Lua state alone (no world: a part installed while the modules load, before
+    /// the store is made)
+    Raw(RawCall),
 }
 
 struct Part {
@@ -135,6 +139,11 @@ impl Registry {
     /// A function part.
     pub fn function(&mut self, name: &'static str, doc: &'static str, f: impl Fn(&mut Cx, MultiValue) -> mlua::Result<MultiValue> + 'static) {
         self.parts.push(Part { name, doc, kind: Kind::Function(Rc::new(f)) });
+    }
+
+    /// A function part that needs no world (it may run before the store is made).
+    pub fn raw_function(&mut self, name: &'static str, doc: &'static str, f: impl Fn(&Lua, MultiValue) -> mlua::Result<MultiValue> + 'static) {
+        self.parts.push(Part { name, doc, kind: Kind::Raw(Rc::new(f)) });
     }
 
     /// A stepped part: `start` makes its state from the call's arguments.
@@ -184,6 +193,7 @@ pub fn registry() -> Registry {
     // the cost of a call through the switch itself (docs/rust_port.md section 5, "Cost of a call")
     r.function("port.noop", "nothing: the cost of a call from Lua into a Rust part", |_, _| Ok(MultiValue::new()));
     crate::engine::register(&mut r);
+    crate::script::register(&mut r);
     r
 }
 
@@ -208,6 +218,17 @@ pub fn install(lua: &Lua, shared: crate::store::Handle, rng: Rc<RefCell<NoiseRan
                     lua.create_function(move |lua, args: MultiValue| {
                         *env.calls.borrow_mut().entry(name).or_default() += 1;
                         env.run(lua, false, |cx| f(cx, args))
+                    })?,
+                )?;
+            }
+            Kind::Raw(f) => {
+                t.set("kind", "function")?;
+                let env = env.clone();
+                t.set(
+                    "call",
+                    lua.create_function(move |lua, args: MultiValue| {
+                        *env.calls.borrow_mut().entry(name).or_default() += 1;
+                        f(lua, args)
                     })?,
                 )?;
             }
