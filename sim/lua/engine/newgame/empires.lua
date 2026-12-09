@@ -3,7 +3,7 @@
 -- for them (species, country, capital colony, starbase, fleets). What the generator does in
 -- CalcDesignsForEmpires (GOG 0x988900), GenerateEmpireSpecies (0x9816e0),
 -- RandomizeEmpireGovernments (0x988a10), InitEmpireSystems (0x984eb0), GenerateSingleEmpire
--- (0x97a210) and InitEmpireShared (0x9793c0) (the home systems are PlaceEmpires', galaxy.lua);
+-- (0x97a210) and InitEmpireShared (0x9793c0) (the home systems are PlaceEmpires', engine.newgame.galaxy);
 -- docs/newgame.md, section 6.4, says what follows the game and what stands in for script the
 -- engine does not run yet.
 --

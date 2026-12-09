@@ -243,6 +243,8 @@ pub fn new_lua() -> mlua::Result<Lua> {
     crate::script_source::register(&lua)?;
     // engine.localisation, render.loctext and render.names, in Rust (crates/stellar-loc)
     crate::loc::register(&lua)?;
+    // engine.newgame.triangle and engine.newgame.delaunay, in Rust (crates/stellar-newgame)
+    crate::newgame::register(&lua)?;
     lua.globals().set("E", lua.create_table()?)?;
     // the simulation's modules compiled now, the first three templates of the path above (a
     // module's compile at its first require would be a step the VM cannot stop)

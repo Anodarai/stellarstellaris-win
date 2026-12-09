@@ -19,6 +19,8 @@ stellar-loc = { path = "../crates/stellar-loc" }
 # (pdxscript and stellar.script.source: sim/src/script_source)
 pdxscript = { path = "../crates/pdxscript" }
 stellar-script-source = { path = "../crates/stellar-script-source" }
+# the galaxy generator's geometry (engine.newgame.triangle, engine.newgame.delaunay: sim/src/newgame.rs)
+stellar-newgame = { path = "../crates/stellar-newgame" }
 
 # LuaJIT's sources with compiled code checking the hooks, so that a deadline stops it
 # (sim/vendor/README.md, sim/src/preempt.rs)

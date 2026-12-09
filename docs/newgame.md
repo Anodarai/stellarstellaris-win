@@ -305,7 +305,7 @@ No draws. Called after the nebulas and again after the systems are initialized:
    them (`divconqrecurse`'s base cases, two bounding triangles per `mergehulls`), the bounding
    ones removed (`removeghosts`), each live triangle's three edges in turn, an edge written by the
    triangle with the lower address or by the only one on the hull (`writeedges`).
-   `engine/newgame/triangle.lua` is that code; for the tiny reference all 196 lists are the game's
+   `crates/stellar-newgame/src/triangle.rs` is that code (`engine.newgame.triangle`); for the tiny reference all 196 lists are the game's
    in order (they were the game's as sets, sorted, with the Bowyer-Watson stand-in);
 4. `galaxy_radius` = the farthest system's distance (`SafeSqrt` of the largest `fixmul |p|^2`): the
    save's `galaxy_radius=437.9122` is its farthest system, at 437.912.
@@ -604,11 +604,11 @@ starts: `RecalculateCachedData`; the cosmic storm names (C); the global ship des
 | `init.lua` | `newgame.generate(game_dir, settings)`: the steps in `GenerateFromRandomScenario`'s order, the summary; `newgame.start_script()`: the script's part on the loaded world |
 | `rng.lua` | the streams: the generator's (section 2), sub-streams, the global one (`RUST.rand`) |
 | `fixed.lua` | `CFixedPoint` arithmetic, the game's sine and cosine, `GetInt64 % 100000`, the distance test (5.0) |
-| `delaunay.lua` | Delaunay triangulation (Bowyer-Watson) and one Lloyd relaxation (Triangle's part) |
-| `triangle.lua` | Triangle's divide and conquer, for its edge order (the neighbour lists, the hyperlanes) |
+| `engine.newgame.delaunay` | Delaunay triangulation (Bowyer-Watson) and one Lloyd relaxation (Triangle's part); in Rust, `crates/stellar-newgame` (`sim/src/newgame.rs`) |
+| `engine.newgame.triangle` | Triangle's divide and conquer, for its edge order (the neighbour lists, the hyperlanes); in Rust, the same crate |
 | `scenario.lua` | the setup scenario, the shape, the defines, the scripted variables, the settings |
-| `galaxy.lua` | the parameters, stars, nebulas, the galactic map's neighbours, start clusters, empire placement, resource clusters |
-| `lanes.lua` | partitions and hyperlanes (5.6, 5.7) |
+| `engine.newgame.galaxy` | the parameters, stars, nebulas, the galactic map's neighbours, start clusters, empire placement, resource clusters; in Rust, `crates/stellar-newgame` (`sim/src/newgame_galaxy.rs`) |
+| `engine.newgame.lanes` | partitions and hyperlanes (5.6, 5.7); in Rust, the same crate |
 | `systems.lua` | the initializers: picks, spawn chances, trees and neighbours, star classes, planets, moons, belts, names (6.2, 6.3) |
 | `planetgen.lua` | a new planet's modifiers and deposits (6.3), with a planet-scope trigger evaluator and the MTTH |
 | `empires.lua` | designs, the empires' systems, home planets, and their objects (6.4) |
