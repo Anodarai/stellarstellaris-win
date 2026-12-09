@@ -15,7 +15,7 @@
 mod buffer;
 pub mod core;
 pub mod economy;
-pub mod luasort;
+pub use stellar_luasort as luasort;
 pub mod modifier_types;
 mod modifier_types_static;
 pub mod modifiers;

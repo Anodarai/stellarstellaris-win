@@ -10,7 +10,7 @@ in no workspace and no `Cargo.toml` uses it yet. It has no runtime dependencies.
 |---|---|---|
 | `core` (`Graph`, `Op`, `Options`, the classes `FRAME` `TICK` `DAY` `MONTH` `READ`) | `core.lua` | nodes, formulas, cached values, lazy chunked invalidation, deadline classes, incremental levels |
 | `buffer` (private) | `buffer.lua` | chunked growth of the node and edge arrays |
-| `luasort` | `table.sort` in `core.lua` | LuaJIT's `auxsort` exactly; the pull order depends on it |
+| `luasort` | `table.sort` in `core.lua` | re-export of the shared `crates/stellar-luasort` (LuaJIT's `auxsort` exactly); the pull order depends on it |
 | `schedule` (`Scheduler`, `Options`, `Plan`) | `schedule.lua` | spreads pending work over frames by deadline |
 | `modifiers` (`Definitions`, `Tree`, `Holder`, `CATEGORY`, `fixed_scale`) | `modifiers.lua` | the game's modifiers as nodes: holders, links (scaled or fixed-point), sources |
 | `modifier_types` (`generate`, `generate_with`, `make_static`, `write_static`, `Folder`) | `modifier_types.lua`, `tools/make_modifier_types.lua` | the game's modifier types built from its databases |

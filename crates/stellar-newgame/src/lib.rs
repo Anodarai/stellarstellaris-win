@@ -11,5 +11,5 @@
 //! engine (stream E in `docs/rust_port.md`) and goes into this crate.
 
 pub mod delaunay;
-pub mod luasort;
+pub use stellar_luasort as luasort;
 pub mod triangle;

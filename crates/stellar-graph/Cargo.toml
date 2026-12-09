@@ -7,6 +7,7 @@ license = "MIT"
 publish = false
 
 [dependencies]
+stellar-luasort = { path = "../stellar-luasort" }
 
 [dev-dependencies]
 # the oracle: the Lua graph (lua/stellar/graph) run in LuaJIT 2.1, the same build the simulation uses

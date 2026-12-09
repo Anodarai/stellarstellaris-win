@@ -240,7 +240,12 @@ name = "stellar-graph"
 version = "0.1.0"
 dependencies = [
  "mlua",
+ "stellar-luasort",
 ]
+
+[[package]]
+name = "stellar-luasort"
+version = "0.1.0"
 
 [[package]]
 name = "syn"

@@ -769,7 +769,8 @@ impl Graph {
             self.pull_count = pos;
         } else if nl > 1 {
             let level = &self.level;
-            luasort::sort_by(&mut list, &mut |a: u32, b: u32| level[a as usize] < level[b as usize]);
+            luasort::sort_by(&mut list, |a, b| level[*a as usize] < level[*b as usize])
+                .expect("invalid order function for sorting");
         }
         for i in 0..nl {
             slice::tick(&mut self.hook, "graph pull");

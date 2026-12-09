@@ -2,9 +2,7 @@
 //! three; the simulation's `sim/src/table_sort.lua` is the same algorithm): the same comparisons in
 //! the same order, so the same order of the elements, ties and comparators that are not a strict
 //! order included. A port that sorts where the Lua did must use this to keep the Lua's order of
-//! equal elements.
-//!
-//! This belongs in a crate the ports share. It is here until one exists; see the README.
+//! equal elements. Used by `stellar-graph` and `stellar-newgame`, whose oracles compare with LuaJIT.
 
 /// The comparator broke the sort ("invalid order function for sorting").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,5 +127,26 @@ mod tests {
         sort_by(&mut v, |a, b| a.0 < b.0).unwrap();
         let keys: Vec<u32> = v.iter().map(|p| p.0).collect();
         assert_eq!(keys, vec![1, 1, 1, 2, 2, 3, 3, 3]);
+    }
+
+    #[test]
+    fn sorts_every_length() {
+        let mut seed = 1u64;
+        for n in 0..200 {
+            let mut v: Vec<u32> = (0..n)
+                .map(|_| {
+                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    (seed >> 33) as u32 % 7
+                })
+                .collect();
+            sort_by(&mut v, |a, b| a < b).unwrap();
+            assert!(v.windows(2).all(|w| w[0] <= w[1]));
+        }
+    }
+
+    #[test]
+    fn inconsistent_order_is_an_error() {
+        let mut v: Vec<u32> = (0..50).collect();
+        assert_eq!(sort_by(&mut v, |_, _| true), Err(InvalidOrder));
     }
 }

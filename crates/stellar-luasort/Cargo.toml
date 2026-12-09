@@ -1,0 +1,12 @@
+[package]
+name = "stellar-luasort"
+version = "0.1.0"
+edition = "2021"
+description = "LuaJIT's table.sort (lib_table.c auxsort) in Rust, for ports that must keep the Lua's order of equal elements."
+license = "MIT"
+publish = false
+
+[dependencies]
+
+# a crate of its own, not a member of any other workspace (integrated later)
+[workspace]

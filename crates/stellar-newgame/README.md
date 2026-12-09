@@ -7,11 +7,10 @@ port (`docs/rust_port.md`). It starts with the parts that need nothing else of t
 |---|---|
 | `newgame/triangle.lua` (459 lines) | `triangle::edges`: Triangle's divide-and-conquer Delaunay, in Triangle's edge order |
 | `newgame/delaunay.lua` (176 lines) | `delaunay::{triangulate, edges, relax}`: Bowyer-Watson and the one Lloyd relaxation |
-| `table.sort` (LuaJIT's `auxsort`, `sim/src/table_sort.lua`) | `luasort::sort_by`: the same comparisons in the same order, so ties come out as in the Lua |
+| `table.sort` (LuaJIT's `auxsort`, `sim/src/table_sort.lua`) | `luasort::sort_by` (the shared `crates/stellar-luasort`): the same comparisons in the same order, so ties come out as in the Lua |
 
 The rest of game creation goes into this crate as the engine is ported: stars, partitions, lanes,
-empires and the start, with `newgame/rng.lua`. `luasort` should move to a crate the ports share;
-every port that sorts where the Lua sorted needs it to keep the Lua's order of equal elements.
+empires and the start, with `newgame/rng.lua`.
 
 ## The oracle
 
