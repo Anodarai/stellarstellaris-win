@@ -1,4 +1,4 @@
-//! The textures a game can show (lua/render/texture_set.lua), by what shows them, with what they
+//! The textures a game can show (stellar-render-data textureset.rs), by what shows them, with what they
 //! cost on the disk, on the GPU compressed and decoded (docs/profiling.md section 13).
 
 use std::collections::{BTreeMap, BTreeSet};

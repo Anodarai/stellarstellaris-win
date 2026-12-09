@@ -16,15 +16,10 @@ mlua = { version = "0.11", features = ["luajit", "vendored"], optional = true }
 [features]
 lua = ["dep:mlua"]
 
-[dev-dependencies]
-# the oracle: the Lua modules this crate replaces, run in the simulation's Lua state (removed with them)
-stellar-sim = { path = "../../sim" }
-mlua = { version = "0.11", features = ["luajit", "vendored"] }
-
 [profile.release]
 debug = 1
 
-# the oracle compares thousands of entries: unoptimised tests are too slow
+# the digests read the whole game: unoptimised tests are too slow
 [profile.test]
 opt-level = 2
 

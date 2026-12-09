@@ -29,7 +29,7 @@ files or code, **[I]** inferred.
 
 ## What the renderer does
 
-- `render/portraits.lua`: the portrait database (the `portraits`, `portrait_groups` and the
+- `crates/stellar-render-data/src/portraits.rs` (served as `render.portraits`): the portrait database (the `portraits`, `portrait_groups` and the
   `character` layout), a leader's portrait (its `portrait`, else its species'; a group: one of its
   `leader` section's portraits for the leader's gender, by the leader's id **[I: the triggers not
   evaluated]**, else its `default`), its texture (`character_textures`, by the leader's id **[I:
@@ -44,7 +44,7 @@ files or code, **[I]** inferred.
   `mid_close_up` the custom values, else scale 1.5 and offset { 0 220 } (the human portraits'
   heads kept in the target) **[I]**. The offsets are in render target pixels, + y down.
 - `src/portraits.rs`: the inset filled with the entity's meshes (the portraits' models are read
-  when one is first drawn: render/models.lua `models.portraits`), in an orthographic view: the
+  when one is first drawn: stellar-render-data models.rs `models.portraits`), in an orthographic view: the
   model's bounds' bottom centre at the anchor (`center_down`), 24 x the framing's scale x the
   icon's scale pixels a unit (x the entity's `scale`) **[V for the layout's numbers; the anchor
   on the bounds: I]**. The body's parts take the character texture.
@@ -60,7 +60,7 @@ real window too (Load Game, the research view, its portrait's click to the counc
 
 ## The new game's screens
 
-`render/portraits.lua` also gives the portraits of an empire design (render.creator_rules' table)
+`render.portraits` also gives the portraits of an empire design (render.creator_rules' table)
 and finds a portrait icon anywhere in a .gui (`portraits.element`: the element by its name path
 in a window, its parent's clipping, its portraitType's `type` and framing; `portraits.put`: the
 inset in the parent's laid out rectangle, cut to a scrolled list's box too):
@@ -82,7 +82,7 @@ inset in the parent's laid out rectangle, cut to a scrolled list's box too):
   layout's `position = { 0 -20 }` read as 20 pixels below the target's bottom (the game's frame
   of the empire selection's room) **[I]**.
 - Entity scales by scripted variable (`scale = @humanscale`, 0.81) are resolved
-  (render/models.lua): the human portraits were 1 / 0.81 too big.
+  (stellar-render-data models.rs): the human portraits were 1 / 0.81 too big.
 
 Drawn: the empire selection's list entries (portrait_container/portrait), its preview's ruler in
 the room (portrait_window), the species panel (species_window/portrait), the creator's Species &
