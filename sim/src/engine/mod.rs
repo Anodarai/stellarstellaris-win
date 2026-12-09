@@ -3,8 +3,10 @@
 //! `register` call to [`register`].
 
 pub mod countdown;
+pub mod scriptstate;
 
 /// Every ported part, registered.
 pub fn register(r: &mut crate::port::Registry) {
     countdown::register(r);
+    scriptstate::register(r);
 }

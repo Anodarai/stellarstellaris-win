@@ -36,7 +36,11 @@ end
 -- parts that are identical to their Lua but slower for now, left out when STELLAR_RUST is unset
 -- (the speed rule, docs/rust_port.md section 3); "all" or their name takes them
 -- script.core: 112.1 s against 97.6 s over 180 days (2026-12-09) while the handlers are Lua
-local OPT_IN = { ["script.core"] = true }
+-- scriptstate.*: 13.3-14.4 s against 12.6-13.2 s over 30 days (2026-12-09): 522k has_flag calls a
+-- month from Lua, each a boundary crossing and an object found by its id's text; fast once the
+-- script core calls them from Rust
+local OPT_IN = { ["script.core"] = true, ["scriptstate.has_flag"] = true, ["scriptstate.set_flag"] = true,
+    ["scriptstate.remove_flag"] = true, ["scriptstate.getvar"] = true, ["scriptstate.setvar"] = true }
 
 -- R.selected(name) -> whether STELLAR_RUST selects the part
 function R.selected(name)

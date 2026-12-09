@@ -104,12 +104,28 @@ function store.getvar(sc, name)
     return type(v) == "number" and v or tonumber(v)
 end
 
+-- (nil: the variable removed, clear_variable's; written as a value it was `name = nil` in the save)
 function store.setvar(sc, name, v)
     local o = object(sc)
     if not o then
         return
     end
+    if v == nil then
+        local vars = world.field(o, "variables")
+        local e = type(vars) == "table" and entry_of(vars, name)
+        if e then
+            world.remove_entry(vars, e)
+        end
+        return
+    end
     world.set(world.child(o, "variables"), name, v)
+end
+
+-- in the store world: the Rust parts (sim/src/engine/scriptstate.rs); the Lua above for the table
+-- world, until it goes (docs/rust_port.md 5.9)
+local rust = require("engine.rust")
+for _, k in ipairs({ "has_flag", "set_flag", "remove_flag", "getvar", "setvar" }) do
+    store[k] = rust.part("scriptstate." .. k, store[k])
 end
 
 scriptstate.store = store
