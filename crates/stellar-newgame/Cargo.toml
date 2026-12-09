@@ -1,0 +1,13 @@
+[package]
+name = "stellar-newgame"
+version = "0.1.0"
+edition = "2021"
+description = "Game creation (sim/lua/engine/newgame) in Rust; first the galaxy generator's geometry (triangle.lua, delaunay.lua). See README.md."
+license = "MIT"
+publish = false
+
+[dependencies]
+
+[dev-dependencies]
+# the oracle: the Lua modules this crate replaces, run in LuaJIT (removed with the Lua)
+mlua = { version = "0.11", features = ["luajit", "vendored"] }
