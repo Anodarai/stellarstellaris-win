@@ -239,6 +239,8 @@ pub fn new_lua() -> mlua::Result<Lua> {
         lua.create_function(|_, (position, seed): (u32, u32)| Ok(crate::rng::noise_raw(position, seed)))?,
     )?;
     lua.globals().set("RUST", rust)?;
+    // pdxscript and stellar.script.source, in Rust (crates/pdxscript, crates/stellar-script-source)
+    crate::script_source::register(&lua)?;
     // engine.localisation, render.loctext and render.names, in Rust (crates/stellar-loc)
     crate::loc::register(&lua)?;
     lua.globals().set("E", lua.create_table()?)?;

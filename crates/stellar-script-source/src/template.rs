@@ -172,7 +172,7 @@ impl Template {
     /// unchanged): a template may interleave them with braces (`[[P] x = { ]`, Gigastructures),
     /// which only reads as script once the blocks are resolved; with the markers blanked, its
     /// definitions can be found.
-    pub(crate) fn blank_markers(&self) -> Vec<u8> {
+    pub fn blank_markers(&self) -> Vec<u8> {
         let mut out = self.text.clone();
         for b in &self.blocks {
             // `[ ... ]` of the header, then the closing `]`
