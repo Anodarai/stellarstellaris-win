@@ -239,6 +239,8 @@ pub fn new_lua() -> mlua::Result<Lua> {
         lua.create_function(|_, (position, seed): (u32, u32)| Ok(crate::rng::noise_raw(position, seed)))?,
     )?;
     lua.globals().set("RUST", rust)?;
+    // engine.localisation, render.loctext and render.names, in Rust (crates/stellar-loc)
+    crate::loc::register(&lua)?;
     lua.globals().set("E", lua.create_table()?)?;
     // the simulation's modules compiled now, the first three templates of the path above (a
     // module's compile at its first require would be a step the VM cannot stop)

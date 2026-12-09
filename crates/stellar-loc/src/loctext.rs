@@ -123,10 +123,17 @@ fn number_bytes(v: &Value, spec: &[u8]) -> Vec<u8> {
 /// The text of `key` (or `key` itself as the text) with its `$NAME$` references: the vars'
 /// values, else other keys' texts; unknown names stay as written (`text.format(loc, key, vars)`).
 pub fn format(loc: Option<&Localisation>, key: &str, vars: &HashMap<String, Value>) -> String {
-    text(format_bytes(loc, key.as_bytes(), vars, 0))
+    text(format_bytes(loc, key.as_bytes(), &mut |name| vars.get(name).cloned(), 0))
 }
 
-fn format_bytes(loc: Option<&Localisation>, key: &[u8], vars: &HashMap<String, Value>, depth: usize) -> Vec<u8> {
+/// [`format`] on bytes, with each variable looked up when the text names it (`vars[name]`, once
+/// per `$NAME$`, as the Lua's gsub did): a caller that keeps the variables elsewhere (a Lua table)
+/// converts only the ones a text uses.
+pub fn format_with(loc: Option<&Localisation>, key: &[u8], vars: &mut dyn FnMut(&str) -> Option<Value>) -> Vec<u8> {
+    format_bytes(loc, key, vars, 0)
+}
+
+fn format_bytes(loc: Option<&Localisation>, key: &[u8], vars: &mut dyn FnMut(&str) -> Option<Value>, depth: usize) -> Vec<u8> {
     let raw: &[u8] = std::str::from_utf8(key)
         .ok()
         .and_then(|k| loc.and_then(|l| l.raw_bytes(k)))
@@ -146,8 +153,8 @@ fn format_bytes(loc: Option<&Localisation>, key: &[u8], vars: &HashMap<String, V
                 if let Some(end) = raw[spec_start..].iter().position(|&b| b == b'$').map(|p| spec_start + p) {
                     let spec = &raw[spec_start..end];
                     let name_s = String::from_utf8_lossy(name);
-                    let replaced = if let Some(v) = vars.get(name_s.as_ref()) {
-                        Some(number_bytes(v, spec))
+                    let replaced = if let Some(v) = vars(name_s.as_ref()) {
+                        Some(number_bytes(&v, spec))
                     } else if depth < 8 && loc.is_some_and(|l| l.has(&name_s)) {
                         let inner = format_bytes(loc, name, vars, depth + 1);
                         Some(match first_upper(spec) {

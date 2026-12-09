@@ -14,12 +14,10 @@ Invalid UTF-8 comes back with replacement characters; no vanilla file has any.
 
 ## The oracle
 
-`tests/oracle.rs` runs the three Lua modules in LuaJIT (`mlua`, a dev-dependency) next to the crate
-and compares every result. Run it with:
-
-```
-crates\stellar-loc\cargo_msvc.cmd test --release --test oracle -j 1 -- --nocapture --test-threads 1
-```
+The oracle ran the three Lua modules in LuaJIT next to the crate and compared every result. It was
+removed with the Lua; to run it again, check out `rust-port` at `26632e4` (the last commit with the
+Lua modules) and run `crates\stellar-loc\cargo_msvc.cmd test --release --test oracle -j 1 --
+--nocapture --test-threads 1` there.
 
 Results on 2026-12-08: Steam 4.6.1, English, and the save `2450.03.19-slow.sav` (211 MB gamestate).
 
@@ -35,13 +33,6 @@ Results on 2026-12-08: Steam 4.6.1, English, and the save `2450.03.19-slow.sav` 
 
 Load time for the English localisation: Rust 0.052-0.055 s. Lua takes 1.66 s cold and 0.30 s warm.
 
-The test finds its inputs as follows:
-- the game: `STELLARIS_DIR`, else the Steam folders;
-- the save: `STELLARIS_SAVE`, else the newest `.sav` under Documents;
-- the Lua pdxscript library: `PDXSCRIPT_LUA_DIR`, else `lib/stellar-lua-pdxscript` of this checkout or of the main one.
-
-A test whose inputs are missing prints `SKIPPED` and passes.
-
 ## Differences from the Lua (by design)
 
 - **The order of `names.format`'s variables.** The Lua substitutes them in `pairs` order, which Lua
@@ -50,18 +41,32 @@ A test whose inputs are missing prints `SKIPPED` and passes.
 - **`string.format("%d")` of a number beyond 64 bits.** LuaJIT's result there is
   platform-defined; the port writes the smallest `i64`, as x86-64's conversion does.
 
-## Integrating it (when stream P's `STELLAR_RUST` switch exists)
+## In the simulation and the renderer
 
-- **`engine.localisation` users.** That is `engine/reload.lua` and `render/scripted_loc.lua`, plus
-  25 renderer modules through `render.gui`, `render.galaxy`, `render.windows` and
-  `render/windows/*.lua`. They need one `Localisation` that the renderer and the simulation share.
-  - The VFS mode (`stellar.script.source.filesystem_of`, `RUST.vfs_list`) becomes
-    `load_files(&dyn FileSet, ...)` over `sim/src/vfs.rs`.
-  - A reload of changed `.yml` files calls `read_text(data, replace)` per file, in the same order as
-    a full load.
-  - `scripted` and `scripted_default` are the maps `render/scripted_loc.lua` sets.
-- **`render.loctext` and `render.names`** take the `Localisation` and plain values. The name blocks
-  come from the world through `galaxy.name_block`, which turns numeric keys into numbers and back
-  (`tostring(tonumber("007"))` is `"7"`). The block builder must keep that conversion.
-- **Removed with the Lua:** the `mlua` and `zip` dev-dependencies, `tests/oracle.rs`, and
-  `cargo_msvc.cmd`, which exists only for the LuaJIT build.
+`sim/src/loc.rs` puts `engine.localisation`, `render.loctext` and `render.names` in
+`package.preload` of every Lua state `stellar_sim::runtime::new_lua` makes. The renderer gets them
+that way too. They replace the Lua modules of those names, which are deleted. Its header documents
+the modules as Lua sees them. `sim/tests/loc_modules.rs` tests them on a made-up game folder.
+
+Before the deletion, the Rust modules were compared with the Lua ones in one simulation VM
+(2026-12-09, 4.6.1 English): `has`, `raw`, `texts`, `get`, `resolve`, `spans`, `plain` and
+`loctext.format` of all 155,266 keys, twice (the second time with 678 `[Name]`s given defaults
+and a view's map through `scripted_default[...] =` and `scripted =`), plus `loctext.number` (12
+values x 11 formats), `names.format` (10 blocks, with and without `loc`) and odd keys (nil, numbers,
+booleans). 0 differences.
+
+Time in that VM, per 155,266 keys:
+
+| | Rust | Lua |
+|---|---|---|
+| `load` | 0.15 s | 0.54 s |
+| `get` | 224 ms | 362 ms |
+| `loctext.format` (looks up only the vars a text names: `format_with`) | 262 ms | 465 ms |
+| `has` | 85 ms | 1-6 ms |
+
+`has` (and `raw`) cost about 0.5 us a call. That is the call from Lua into Rust, which also stops
+LuaJIT's trace. A Lua table lookup is a few ns. A window's build calls them at most a few thousand
+times, under a millisecond. The cost goes when the windows that call them are Rust.
+
+The texts' map hashes with FxHash (`src/fxhash.rs`); `std`'s SipHash was several times slower per
+lookup.

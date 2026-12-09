@@ -4,7 +4,7 @@
 //!
 //! The front end is laid out in Lua (`lua/render/frontend.lua`, `lua/render/gui.lua`) over the
 //! sprites and fonts of the .gfx files (`lua/render/gfx.lua`), its texts from
-//! `sim/lua/engine/localisation.lua`. A save's world is loaded through the Lua runtime
+//! `engine.localisation` (`sim/src/loc.rs`). A save's world is loaded through the Lua runtime
 //! (`stellar_sim::Runtime::load_world`); the map is read from it with `lua/render/galaxy.lua`
 //! and the top bar bound to the player's country with `lua/render/topbar.lua`. Textures are the
 //! game's .dds files, read in place.

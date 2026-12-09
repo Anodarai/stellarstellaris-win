@@ -2,7 +2,7 @@
 //! font definitions of the .gfx files (`lua/render/gfx.lua`): the main screen's top bar bound to
 //! the player's country in the world (`lua/render/topbar.lua`), and the front end's main menu
 //! and load game window with their texts localised (`lua/render/frontend.lua`,
-//! `sim/lua/engine/localisation.lua`).
+//! `engine.localisation`: `sim/src/loc.rs`).
 
 use std::cell::RefCell;
 use std::collections::HashMap;

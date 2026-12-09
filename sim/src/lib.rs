@@ -31,6 +31,7 @@ pub mod date;
 pub mod engine;
 pub mod fixed;
 pub mod frametime;
+pub mod loc;
 pub mod modcheck;
 pub mod port;
 pub mod preempt;

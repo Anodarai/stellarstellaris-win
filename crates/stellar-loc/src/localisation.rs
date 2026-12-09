@@ -37,6 +37,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Instant;
 
+use crate::fxhash::FxBuild;
 use crate::luastr::{contains, is_alnum, is_space, text};
 
 const SECTION: &[u8] = "§".as_bytes(); // C2 A7
@@ -100,7 +101,7 @@ pub enum Span {
 /// The texts of one language.
 #[derive(Default)]
 pub struct Localisation {
-    texts: HashMap<String, Box<[u8]>>,
+    texts: HashMap<String, Box<[u8]>, FxBuild>,
     /// The language loaded (`english`).
     pub language: Option<String>,
     /// The game folder loaded from.

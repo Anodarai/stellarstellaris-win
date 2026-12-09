@@ -6,7 +6,7 @@ the galaxy in 3D, a system with the game's models, and what was learned about th
 the machines it runs on. The code: `sim/render/src` (Rust: textures, fonts, borders, meshes, the
 camera, the GPU, the checks, the command protocol), `sim/render/lua/render` (Lua: what is read from
 the game's files and the save, the GUI layout, the model definitions, a system's contents),
-`sim/lua/engine/localisation.lua` (the texts, shared with the engine).
+`engine.localisation` (`sim/src/loc.rs` over `crates/stellar-loc`) (the texts, shared with the engine).
 
 **Sources and marks.** No disassembly was used for this work: everything here was read in the
 game's data files (`common/`, `interface/`, `gfx/`, `flags/`, `localisation/`, the shaders in
@@ -223,7 +223,7 @@ DDS in the game, decoded on the CPU (`image_dds` 0.7.2 with `ddsfile`), mip chai
 Font pages and one menu font's page are `.tga` (uncompressed type 2, 32-bit, top-down) **[V]**.
 Paths in the files are written for Windows: looked up ignoring case **[I]**.
 
-## 3. Localisation (`sim/lua/engine/localisation.lua`)
+## 3. Localisation (`engine.localisation`: `sim/src/loc.rs`, `crates/stellar-loc`)
 
 - **Files** **[V]**: `localisation/<language>/**/*_l_<language>.yml`; `english` has the
   subfolders `name_lists` and `random_names`, 232 files, 150,206 keys (0.6 s in LuaJIT). The
@@ -1236,7 +1236,7 @@ freed when the device is polled).
   or a fleet in a system is followed (the target on it every frame) until the player scrolls or
   drags.
 
-### The selection (`app.rs`, `scene.rs`, `lua/render/windows.lua`, `lua/render/names.lua`)
+### The selection (`app.rs`, `scene.rs`, `lua/render/windows.lua`, `render.names` in `sim/src/loc.rs`)
 
 - **Picking** (CGameState::DoSelection): on the galaxy the first system, in the galaxy's order,
   whose star is within NCamera.SYSTEM_HOVER_RANGE (0.005) of the camera's distance off the mouse's

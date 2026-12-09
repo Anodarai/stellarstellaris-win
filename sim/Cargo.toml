@@ -13,6 +13,8 @@ mlua = { version = "0.11", features = ["luajit", "vendored"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 # the game's files watched for changes (sim/src/vfs.rs: inotify, ReadDirectoryChangesW, FSEvents)
 notify = "8"
+# the localisation texts and formats (engine.localisation, render.loctext, render.names: sim/src/loc.rs)
+stellar-loc = { path = "../crates/stellar-loc" }
 
 # LuaJIT's sources with compiled code checking the hooks, so that a deadline stops it
 # (sim/vendor/README.md, sim/src/preempt.rs)

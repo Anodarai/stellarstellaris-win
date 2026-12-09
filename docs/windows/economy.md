@@ -4,7 +4,7 @@ The renderer's economy windows, from the game's own files (4.5.2) and the views'
 Linux build (the classes and addresses below), bound to the save's world or to the running
 simulation. **[V]**: read in the game's code or files, or measured on its frames; **[I]**:
 inferred. Code: `sim/render/lua/render/windows/market.lua` (with the slave market),
-`expansion_planner.lua`, `trade.lua`, `sim/render/lua/render/loctext.lua` (localisation texts
+`expansion_planner.lua`, `trade.lua`, `render.loctext` (`sim/src/loc.rs`, `crates/stellar-loc`: localisation texts
 with values). The full reverse-engineering notes: `code_working/tmp_sim/economy_market_re.md`,
 `economy_expansion_re.md`, `economy_gridbox_re.md`.
 
