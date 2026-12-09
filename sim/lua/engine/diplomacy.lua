@@ -498,10 +498,12 @@ end
 -- the galactic community (`galactic_community = { leader members = { } council = { } passed = { }
 -- community_formed council_established empire ... }`, CGalacticCommunity::WriteMembers 0x622c50)
 
+-- (the first `galactic_community = { ... }` at the top: through the key index, not a walk over
+-- every top-level entry, which in the store world builds an entry view for each)
 local function community()
-    for _, e in ipairs(world.tree or {}) do
-        if e.op and e.key and e.key.text == "galactic_community" and e.value.text == nil then
-            return e.value
+    for _, v in ipairs(world.fields(world.tree, "galactic_community")) do
+        if type(v) ~= "string" then
+            return v
         end
     end
     return nil
