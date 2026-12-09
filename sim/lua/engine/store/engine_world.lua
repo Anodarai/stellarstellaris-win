@@ -24,6 +24,8 @@ local WRITERS = { "set", "append", "insert", "append_value", "remove_value", "pu
 function M.install()
     local SW = require("engine.store.world")
     if SW.installed then return SW end
+    -- the object registry in the store, which the Rust world reads (sim/src/world/objects.rs)
+    SW.registry = true
     local rawtype = type
     local TW = dofile(package.searchpath("engine.world", package.path))
     local attached, handle, bid = SW.attached, SW.handle, SW.bid

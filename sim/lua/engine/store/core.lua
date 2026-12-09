@@ -56,6 +56,7 @@ typedef struct pdx_store {
     uint32_t roots[64];
     uint64_t counters[64];
 } pdx_store;
+typedef struct pdx_alloc { uint32_t e_lo, e_hi, b_lo, b_hi, i_lo, i_hi; } pdx_alloc;
 ]]
 
 local S = {}
@@ -71,6 +72,12 @@ local CHUNK_E, CHUNK_B, CHUNK_I = 65536, 16384, 16384
 local H, E, B, IX           -- the header and the regions (they never move)
 local STR, SID, NUM, NEG = {}, {}, {}, {}
 S.STR = STR
+local A                     -- this state's allocation chunks (pdx_alloc)
+-- the platform's slots of H.counters (sim/src/store.rs keeps the list): the main state's
+-- pdx_alloc (its offset in the raw bytes, plus one), which the Rust world (sim/src/world)
+-- allocates from too, so a Rust port that makes the same writes in the same order gets the same
+-- block and entry ids as the Lua it replaces; and the one empty key index every state shares
+local SLOT_MAIN_ALLOC, SLOT_EMPTY_IX = 63, 62
 
 -- S.attach([ptr]) -> S: the store (RUST.store() by default)
 function S.attach(ptr)
@@ -79,6 +86,21 @@ function S.attach(ptr)
     H = ffi.cast("pdx_store *", ptr)
     E, B, IX = H.entries, H.blocks, H.index
     S.H, S.E, S.B, S.IX = H, E, B, IX
+    if RUST and RUST.worker_index == nil then
+        -- the main state: its chunks in the store, shared with the Rust world
+        local off = tonumber(H.counters[SLOT_MAIN_ALLOC])
+        if off == 0 then
+            off = tonumber(H.reserve_bytes(H, ffi.sizeof("pdx_alloc")))
+            ffi.fill(H.bytes + off, ffi.sizeof("pdx_alloc"))
+            H.counters[SLOT_MAIN_ALLOC] = off + 1
+        else
+            off = off - 1
+        end
+        A = ffi.cast("pdx_alloc *", H.bytes + off)
+    else
+        A = ffi.new("pdx_alloc")
+        S.alloc_cdata = A   -- (kept alive)
+    end
     return S
 end
 
@@ -153,7 +175,8 @@ S.number_text = number_text
 -- ---------------------------------------------------------------------------------------------
 -- allocation (per state, in chunks)
 
-local e_lo, e_hi, b_lo, b_hi, i_lo, i_hi = 0, 0, 0, 0, 0, 0
+-- (the chunks: A.e_lo .. A.e_hi entries, A.b_lo .. A.b_hi blocks, A.i_lo .. A.i_hi index slots;
+-- sim/src/world/raw.rs does the same with the main state's)
 local function reserve(region, n)
     local f = H.reserve(H, region, n)
     if f == FULL then error("the store is full (region " .. region .. ")") end
@@ -162,31 +185,31 @@ end
 local function alloc_entries(n)
     if n == 0 then return 0 end
     if n > 4096 then return reserve(0, n) end
-    if e_lo + n > e_hi then
-        e_lo = reserve(0, CHUNK_E)
-        e_hi = e_lo + CHUNK_E
+    if A.e_lo + n > A.e_hi then
+        A.e_lo = reserve(0, CHUNK_E)
+        A.e_hi = A.e_lo + CHUNK_E
     end
-    local f = e_lo
-    e_lo = e_lo + n
+    local f = A.e_lo
+    A.e_lo = f + n
     return f
 end
 local function alloc_block()
-    if b_lo >= b_hi then
-        b_lo = reserve(1, CHUNK_B)
-        b_hi = b_lo + CHUNK_B
+    if A.b_lo >= A.b_hi then
+        A.b_lo = reserve(1, CHUNK_B)
+        A.b_hi = A.b_lo + CHUNK_B
     end
-    local f = b_lo
-    b_lo = b_lo + 1
+    local f = A.b_lo
+    A.b_lo = f + 1
     return f
 end
 local function alloc_index(n)
     if n > 4096 then return reserve(2, n) end
-    if i_lo + n > i_hi then
-        i_lo = reserve(2, CHUNK_I)
-        i_hi = i_lo + CHUNK_I
+    if A.i_lo + n > A.i_hi then
+        A.i_lo = reserve(2, CHUNK_I)
+        A.i_hi = A.i_lo + CHUNK_I
     end
-    local f = i_lo
-    i_lo = i_lo + n
+    local f = A.i_lo
+    A.i_lo = f + n
     return f
 end
 -- n bytes of the raw region (8-aligned): the offset
@@ -223,11 +246,16 @@ local tobit, rshift = bit.tobit, bit.rshift
 local function slot1(k, mask) return band(k, mask) end
 local function slot2(k, mask) return band(rshift(tobit(k * 40503), 5), mask) end
 
+-- (one for every state: H.counters[SLOT_EMPTY_IX]; a mask of 0 marks it, sim/src/world/raw.rs)
 local EMPTY_IX
 local function empty_ix()
     if not EMPTY_IX then
-        EMPTY_IX = alloc_index(3)
-        IX[EMPTY_IX], IX[EMPTY_IX + 1], IX[EMPTY_IX + 2] = 0, 0, 0
+        EMPTY_IX = tonumber(H.counters[SLOT_EMPTY_IX])
+        if EMPTY_IX == 0 then
+            EMPTY_IX = alloc_index(3)
+            IX[EMPTY_IX], IX[EMPTY_IX + 1], IX[EMPTY_IX + 2] = 0, 0, 0
+            H.counters[SLOT_EMPTY_IX] = EMPTY_IX
+        end
     end
     return EMPTY_IX
 end
@@ -259,7 +287,7 @@ local stale_ix = {}
 local function drop_index(bid)
     local b = B[bid]
     local ix = b.index
-    if ix ~= 0 and ix ~= EMPTY_IX then stale_ix[bid] = ix end
+    if ix ~= 0 and IX[ix] ~= 0 then stale_ix[bid] = ix end
     b.index = 0
 end
 S.drop_index = drop_index
@@ -307,7 +335,7 @@ S.build_index = build_index
 -- refilled when its keys still fit at build_index's load), else a new one (engine.store.full, after
 -- a block's entries were written again)
 function S.rebuild_index(bid, ix)
-    if ix and ix ~= 0 and ix ~= EMPTY_IX then
+    if ix and ix ~= 0 and IX[ix] ~= 0 then
         local b = B[bid]
         local size = IX[ix] + 1
         local keys = 0
@@ -494,7 +522,7 @@ local function push(bid, key, op)
     b.count = b.count + 1
     local ix = b.index
     if ix ~= 0 and op ~= 0 then
-        if ix == EMPTY_IX or 2 * b.count > IX[ix] + 1 or not index_add(ix, key, b.count - 1) then
+        if IX[ix] == 0 or 2 * b.count > IX[ix] + 1 or not index_add(ix, key, b.count - 1) then
             b.index = 0   -- too full, or a list's shared empty index: built again when next needed
         end
     end

@@ -201,6 +201,17 @@ function slice.wait(site)
     last, last_site = now(), site
 end
 
+-- slice.pause(site): a Rust part stopped at its deadline (sim/src/port/slice.rs: Rust stops itself
+-- at its own checks, which no hook reaches): yield to a later frame, where engine.rust runs its
+-- next step
+function slice.pause(site)
+    if slice.sliced() then
+        slice.yields = slice.yields + 1
+        yield()
+    end
+    last, last_site, last_ticked = now(), site, false
+end
+
 -- the platform: before each piece of a phase (math.huge: no deadline). The pieces of one frame
 -- share its deadline: piece_start is when the first of them began (what a frame's room holds)
 local frame_deadline = nil

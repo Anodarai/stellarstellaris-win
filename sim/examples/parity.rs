@@ -133,6 +133,8 @@ fn first_difference(a: &str, b: &str) -> Option<(usize, String, String, String)>
     let (la, lb): (Vec<&str>, Vec<&str>) = (a.lines().collect(), b.lines().collect());
     let n = la.len().max(lb.len());
     let mut path: Vec<String> = Vec::new();
+    // (the save's layout writes `key=` and the `{` on the next line)
+    let mut pending: Option<String> = None;
     for i in 0..n {
         let (x, y) = (la.get(i).copied().unwrap_or("<end>"), lb.get(i).copied().unwrap_or("<end>"));
         if x != y {
@@ -144,10 +146,18 @@ fn first_difference(a: &str, b: &str) -> Option<(usize, String, String, String)>
             return Some((i + 1, x.to_string(), y.to_string(), p.join(".")));
         }
         let t = x.trim();
-        if t.ends_with('{') {
-            path.push(t.split([' ', '=']).next().filter(|k| *k != "{").unwrap_or("[]").to_string());
-        } else if t == "}" {
-            path.pop();
+        if t == "{" {
+            path.push(pending.take().unwrap_or_else(|| "[]".to_string()));
+        } else if t.ends_with('{') {
+            pending = None;
+            path.push(t.split([' ', '=']).next().filter(|k| !k.is_empty() && *k != "{").unwrap_or("[]").to_string());
+        } else if t.ends_with('=') {
+            pending = Some(t.trim_end_matches('=').trim().to_string());
+        } else {
+            pending = None;
+            if t == "}" {
+                path.pop();
+            }
         }
     }
     None

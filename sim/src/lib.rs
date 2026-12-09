@@ -22,12 +22,17 @@
 //! - [`vfs`]: the game's files with the mods over them, shared by every Lua state
 //!   (docs/script_loading.md)
 //! - [`cadence`]: the simulation's threads in 1 ms slices, every other millisecond unused
+//! - [`world`]: the world API in Rust over the shared store (docs/rust_port.md)
+//! - [`port`]: the switch between a part's Lua and Rust implementations (`STELLAR_RUST`)
+//! - [`engine`]: the engine's parts ported to Rust
 
 pub mod cadence;
 pub mod date;
+pub mod engine;
 pub mod fixed;
 pub mod frametime;
 pub mod modcheck;
+pub mod port;
 pub mod preempt;
 pub mod rng;
 pub mod runtime;
@@ -36,6 +41,7 @@ pub mod scheduler;
 pub mod store;
 pub mod vfs;
 pub mod workers;
+pub mod world;
 
 /// The Lua binding, for callers that pass tables to and from the runtime.
 pub use mlua;
