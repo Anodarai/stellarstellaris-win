@@ -78,6 +78,15 @@ t[1].value.text = 7
 table.insert(t, { key = { text = "k", quoted = true }, op = "<=", value = { type = "rgb", { text = 1.5 }, { text = "y", quoted = true } }, line = 9 })
 local changed = pdx.write(t)
 check("write changed start", changed:sub(1, 6), "a = 7\n"); check("write changed end", changed:sub(-23), '"k" <= rgb { 1.5 "y" }\n')
+-- many `key = { }` children (a save's planets): each closed block gives its stack slots back
+local many, want = {}, {}
+for i = 1, 20000 do
+    many[i] = { key = { text = tostring(i) }, op = "=", value = { { key = { text = "a" }, op = "=", value = { { text = "1" } } } } }
+    want[i] = i .. " = {\n\ta = { 1 }\n}\n"
+end
+local ok, wide = pcall(pdx.write, many)
+check("write many blocks", ok and wide == table.concat(want), true)
+if not ok then check("write many blocks error", wide, nil) end
 check("write not a table", pcall(pdx.write, 5), false)
 check("write a bad entry", pcall(pdx.write, { 5 }), false)
 check("unescape", pdx.unescape('say \\"hi\\" \\\\ \\x'), 'say "hi" \\ \\x')

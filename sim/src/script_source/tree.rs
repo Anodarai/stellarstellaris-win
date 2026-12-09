@@ -285,6 +285,10 @@ struct Open {
     len: usize,
     /// `}`, `]`, or 0 for the outermost
     close: u8,
+    /// the stack's top to restore when the block closes: below the block's entry (a statement's
+    /// block sits one above its entry, which must go too, or a block of many `key = { }` children
+    /// fills the Lua stack)
+    base: c_int,
 }
 
 fn indent(out: &mut Vec<u8>, depth: usize) {
@@ -342,11 +346,12 @@ pub(crate) unsafe fn write_block(l: *mut lua_State, index: c_int) -> Result<Vec<
 unsafe fn write_into(l: *mut lua_State, index: c_int) -> Result<Vec<u8>, WriteError> {
     ffi::lua_checkstack(l, 24);
     let mut out = Vec::new();
-    let mut stack = vec![Open { table: index, next: 0, len: ffi::lua_objlen(l, index), close: 0 }];
+    let mut stack = vec![Open { table: index, next: 0, len: ffi::lua_objlen(l, index), close: 0, base: index - 1 }];
     while let Some(frame) = stack.last_mut() {
         if frame.next >= frame.len {
             let close = frame.close;
             let table = frame.table;
+            let base = frame.base;
             stack.pop();
             if close != 0 {
                 indent(&mut out, stack.len() - 1);
@@ -354,7 +359,7 @@ unsafe fn write_into(l: *mut lua_State, index: c_int) -> Result<Vec<u8>, WriteEr
                 out.push(b'\n');
                 // the block's table was pushed for it
                 debug_assert_eq!(ffi::lua_gettop(l), table);
-                ffi::lua_settop(l, table - 1);
+                ffi::lua_settop(l, base);
             }
             continue;
         }
@@ -389,7 +394,10 @@ unsafe fn write_into(l: *mut lua_State, index: c_int) -> Result<Vec<u8>, WriteEr
             ffi::lua_settop(l, e);
             get(l, e, c"value");
             // the value, a token or a block, is on top (index e + 1)
-            if !value(l, e + 1, &mut out, &mut stack)? {
+            if value(l, e + 1, &mut out, &mut stack)? {
+                // the block's frame: close back to below the entry
+                stack.last_mut().expect("the block's frame").base = e - 1;
+            } else {
                 ffi::lua_settop(l, e - 1);
                 out.push(b'\n');
             }
@@ -408,7 +416,7 @@ unsafe fn write_into(l: *mut lua_State, index: c_int) -> Result<Vec<u8>, WriteEr
             out.extend_from_slice(param);
             out.extend_from_slice(b"]\n");
             ffi::lua_settop(l, e);
-            stack.push(Open { table: e, next: 0, len: ffi::lua_objlen(l, e), close: b']' });
+            stack.push(Open { table: e, next: 0, len: ffi::lua_objlen(l, e), close: b']', base: e - 1 });
             continue;
         }
         ffi::lua_settop(l, e);
@@ -474,7 +482,7 @@ unsafe fn value(l: *mut lua_State, v: c_int, out: &mut Vec<u8>, stack: &mut Vec<
         Ok(false)
     } else {
         out.extend_from_slice(b"{\n");
-        stack.push(Open { table: v, next: 0, len, close: b'}' });
+        stack.push(Open { table: v, next: 0, len, close: b'}', base: v - 1 });
         Ok(true)
     }
 }
