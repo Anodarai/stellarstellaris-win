@@ -47,40 +47,41 @@ microseconds.
 ## 3. Types
 
 ```rust
-/// A scope: an index into the process's scope arena. Equal (kind, id), equal Scope, the same
-/// Lua table (eval.S's interned `{kind, id, key}`). Scope::NONE is eval.NONE.
-pub struct Scope(u32);
-struct ScopeData { kind: Kind, id: Id, lua: mlua::Table }   // Id: Num(f64) | Text(Rc<str>)
-pub struct Kind(u16);                                        // "country", "planet", ... interned
+/// A scope: interned (an arena index: eval.S's `{kind, id, key}` tables, kept in one Lua table,
+/// the arena) or foreign (a table a Lua module made by hand: equal only to itself).
+pub enum Scope { I(u32), F(Rc<ScopeData>) }       // Scope::NONE = I(0), eval.NONE
+struct ScopeData { kind: Rc<str>, has_kind: bool, id: Id, ptr: usize, foreign: Option<Table> }
 
-/// A context (eval's ctx): cheap to make (an Rc), the Lua table made only when a Lua handler
-/// needs it (its "twin"), and kept, so what the Lua sets on it (rng, broke, from_rec) stays.
+/// A context (eval's ctx): a Lua ctx (read from its table each time), a push (fields from the
+/// parent, as eval.push copies them) or a with_file. The Lua table (its "twin") is made only when
+/// a Lua handler needs it, by eval.push / with_file on the parent's twin, and kept: from then on
+/// the twin is the ctx (what the Lua sets on it, rng, broke, stays).
 pub struct Ctx(Rc<CtxData>);
-struct CtxData {
-    this, root, from, fromfrom, prev, prevprev, prevprevprev, prevprevprevprev: Scope,
-    targets: mlua::Table, lists: mlua::Table, created: mlua::Table,  // shared with the Lua, by identity
-    file: Option<mlua::String>,
-    up: Option<Ctx>, same: Option<Ctx>,                              // push's `up`, with_file's `same`
-    broke: Cell<bool>,
-    twin: OnceCell<mlua::Table>,                                     // the Lua ctx, once made
-}
+struct CtxData { shape: Shape, twin: OnceCell<Table>, broke: Cell<bool> }
+enum Shape { Lua, Push { parent: Ctx, this: Option<Scope> }, Same { parent: Ctx, file: Value } }
 
-/// A block of script, lowered once from its Lua table (kept alive: the cache is keyed by the
-/// table's address, which must not be reused): statements with their keyword lowercased, the
-/// operator, the value as text or block, the line; the Lua tables kept for the fallback.
-pub struct Block { stmts: Vec<Stmt>, lua: mlua::Table }
-pub struct Stmt {
-    key: Rc<str>, lk: Rc<str>, lk_lua: mlua::String, op: Op,
-    value: Val,                  // Text(Rc<str>, lua String) | Block(Rc<Block>)
-    lua: mlua::Table,            // the statement as the Lua handlers take it
-    memo: RefCell<Memo>,         // per statement: the scripted definition's instance, the chain
-}
+/// A block of script, lowered once from its Lua table and cached by the table's address:
+/// statements with their keyword lowercased, the operator, the value as text or block.
+pub struct Block { stmts: Vec<Rc<Stmt>>, lua: Lh, ptr: usize, limit: Option<usize> }
+pub struct Stmt { key: Rc<str>, lk: Rc<str>, op: Op, value: Val, lua: Lh, ptr: usize, memo: RefCell<Memo> }
+pub enum Lh { Pin(u32), T(Table) }   // a pinned table, or a handle for one call
 ```
+
+**No Lua handles in what lasts.** mlua keeps each live handle (`Table`, `String`, `Function`) in
+a slot of an auxiliary Lua stack with room for about 8,000 (LuaJIT): a cache of lowered blocks
+holding their tables overflowed it within the first day (a panic). So a lowered block and its
+statements hold an index into the **pin table** (one Lua array of every table a block stands
+for, which also keeps them alive, so a cached address is never reused); the scope arena keeps
+its tables in one Lua table too; keywords, chains and value texts are Rust strings, pushed to Lua
+when a table is read with them. A handle lives only for one call (a ctx's twin, a statement the
+Lua passed). The pins grow with every block lowered; past 1.5 million, at the end of an
+outermost call (none under way, so no index is in use), the caches are emptied and the pins
+made anew (`Sx::trim`). Every block is cached at its first evaluation (the pins keep its table
+anyway).
 
 Scope and ctx coming **from Lua** (the engine's `new_ctx`, a Lua handler's `push`): a scope table
 is found by its address in the arena (one hash lookup; `eval.S` never frees its tables, so an
-address is never reused); a ctx table is read once (its 15 fields, one call to a Lua reader) into
-a `Ctx` whose twin is that table. Scope and ctx going **to Lua**: the scope's table; the ctx's
+address is never reused); a ctx table becomes a `Ctx` whose twin is that table. Scope and ctx going **to Lua**: the scope's table; the ctx's
 twin, made on first need by one call to a Lua constructor (`up` / `same` the parents' twins, made
 the same way).
 
@@ -109,22 +110,24 @@ Numbers are `f64` with the Lua's operations in the Lua's order (`floor(x + 0.5)`
 ## 5. Handlers: the registry and the fallback
 
 ```rust
-// sim/src/script/handlers/mod.rs: one line per area
-pub fn register(r: &mut Handlers) {
-    runtime::register(r);
-    // starbase::register(r); ...
-}
+// sim/src/script/handlers/mod.rs, all(): one line per area
+crate::script::builtin::register(&mut b);      // eval.lua's own (core_trigger, core_effect ...)
+// runtime::register(&mut b); starbase::register(&mut b); ...
 
-// sim/src/script/handlers/runtime.rs: one area, one file
-pub fn register(r: &mut Handlers) {
-    r.trigger("is_country_type", |sx, e, ctx| { /* -> Result<bool> */ });
-    r.effect("add_resource", |sx, e, ctx| { /* -> Result<()> */ });
-    r.link("owner", |sx, cur, ctx| { /* -> Result<Option<Scope>> */ });
-    r.list("owned_planet", |sx, cur, ctx| { /* -> Result<Vec<Scope>> */ });
-    r.trigger_value("num_pops", |sx, ctx, e| { /* -> Result<Option<f64>> */ });
-    r.value_op("pow_fixed", |sx, acc, x| { /* -> Result<f64> */ });
+// sim/src/script/handlers/runtime.rs: one area, one file (plain fns: TrigFn, EffFn, LinkFn, ListFn)
+pub fn register(b: &mut Builder) {
+    b.trigger("is_country_type", is_country_type);   // fn(&Sx, &Stmt, &Ctx) -> R<bool>
+    b.effect("add_resource", add_resource);          // fn(&Sx, &Stmt, &Ctx) -> R<()>
+    b.link("owner", owner);                          // fn(&Sx, Option<&Scope>, &Ctx) -> R<Option<Scope>>
+    b.list("owned_planet", owned_planet);            // fn(&Sx, Option<&Scope>, &Ctx) -> R<Vec<Scope>>
 }
 ```
+
+Not built yet: `trigger_value` and `value_op` registrations (TRIGGER_VALUES / TVAL / VALUE_OP
+are read from the Lua at call time; the first session that ports one adds the registration).
+A `core_*` registration (eval.lua's own) is installed only while the registry still holds
+eval.lua's function (`_internal.own`, taken before the area modules load): where an area module
+replaced it, the area's Lua stays.
 
 `sx: &Sx` is what a handler may use: the world (`sx.world()`), the walker
 (`sx.trigger(block, ctx)`, `sx.effect`, `sx.value(val, ctx, e)`, `sx.weight`, `sx.resolve(text,
@@ -159,10 +162,10 @@ goes in `sx` (one session adds it, says so in the status table).
 
 ## 6. Draws and errors
 
-- `eval.rand` (the synchronized generator, `E.rand` -> `RUST.rand`): Rust calls `M.rand` while
-  `M.rand` can be replaced (`docs/random.md`), else `Cx::rand`. The scope random
-  (`engine/script/scope_random.lua`, `eval.scope_draw`, `eval.scope_iter`) lives on the ctx twins
-  (`ctx.rng`) while creation.lua has it; `iterate_effect` calls `M.scope_iter` on the twins.
+- The synchronized generator: the walker draws through `E.rand` as the Lua does (`sx.e_call("rand")`,
+  `E.rand` -> `RUST.rand`), so the order of draws is the Lua's. The scope random
+  (`engine/script/scope_random.lua`, `eval.scope_iter`) lives on the ctx twins (`ctx.rng`) while
+  creation.lua has it; `iterate_effect` calls `M.scope_iter`'s begin / draw / element on the twins.
 - A Lua error inside a handler propagates through the Rust walker to the engine's `pcall` with its
   message (an `mlua::Error` re-raised as the Lua raised it). The gate compares phase errors' text.
 
@@ -170,11 +173,11 @@ goes in `sx` (one session adds it, says so in the status table).
 
 - **The gate** (docs/rust_port.md 5.4): `parity <save> 40 --rust script.core --base none`, every
   day's world, the draws and the gamestate identical to the all-Lua run.
-- **`STELLAR_SCRIPT_CHECK=1`** with `script.core`: every trigger block, value, weight and chain
-  the engine asks of Rust is also run by the Lua walker (`eval._internal.trigger_tree`, ...) and the
-  results compared, mismatches counted by kind and place in `host.report()` (compile.lua's check
-  mode, with Rust as the compiled side). This is what a handler session uses to find the first
-  wrong answer before the gate's first wrong day.
+- **`STELLAR_SCRIPT_CHECK=1`** (planned, **not built**): every trigger block, value, weight and
+  chain the engine asks of Rust also run by the Lua walker (`eval._internal.trigger_tree`, ...)
+  and the results compared (compile.lua's check mode, with Rust as the compiled side). The core
+  did not need it (identical at the first gate); the first handler session that needs to find a
+  first wrong answer builds it.
 
 ## 8. engine/script
 
