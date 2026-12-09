@@ -13,6 +13,8 @@ publish = false
 
 [dependencies]
 stellar-sim = { path = ".." }
+# the renderer's data readers (render.gfx, models, particles, portraits, newgame_dlc, texture_set), served to the Lua windows as those modules
+stellar-render-data = { path = "../../crates/stellar-render-data", features = ["lua"] }
 wgpu = { version = "=30.0.1", default-features = false, features = ["std", "parking_lot", "vulkan", "wgsl"] }
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 pollster = "=1.0.1"

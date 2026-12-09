@@ -1,0 +1,36 @@
+[package]
+name = "stellar-render-data"
+version = "0.1.0"
+edition = "2021"
+description = "The renderer's data readers (render.gfx, render.models, render.particles, render.portraits, render.newgame_dlc, the pure parts of render.texture_set), read from the game files through stellar-script-source; served to the Lua that remains under the same module names (feature `lua`). See README.md."
+license = "MIT"
+publish = false
+
+[dependencies]
+pdxscript = { path = "../pdxscript" }
+stellar-script-source = { path = "../stellar-script-source" }
+stellar-vfs = { path = "../stellar-vfs" }
+# the Lua that remains (src/lua.rs); goes with it
+mlua = { version = "0.11", features = ["luajit", "vendored"], optional = true }
+
+[features]
+lua = ["dep:mlua"]
+
+[dev-dependencies]
+# the oracle: the Lua modules this crate replaces, run in the simulation's Lua state (removed with them)
+stellar-sim = { path = "../../sim" }
+mlua = { version = "0.11", features = ["luajit", "vendored"] }
+
+[profile.release]
+debug = 1
+
+# the oracle compares thousands of entries: unoptimised tests are too slow
+[profile.test]
+opt-level = 2
+
+# a crate of its own, not a member of any other workspace (integrated later)
+[workspace]
+
+# the simulation's patched LuaJIT (sim/vendor/README.md)
+[patch.crates-io]
+luajit-src = { path = "../../sim/vendor/luajit-src" }

@@ -139,6 +139,9 @@ pub fn install(runtime: &Runtime, game_dir: &str, cache: &Rc<RefCell<Cache>>) ->
     })?;
     lua.globals().set("RENDER_SUBDIRS", subdirs)?;
     lua.globals().set("RENDER_GAME_DIR", game_dir.replace('\\', "/"))?;
+    // the data readers the Lua windows require (render.gfx, models, particles, portraits, newgame_dlc,
+    // texture_set): Rust, with the same tables as the Lua modules they replaced
+    stellar_render_data::lua::register(lua)?;
     lua.load("if not RENDER_GFX then RENDER_GFX = require('render.gfx').load(RENDER_GAME_DIR) end").exec()
 }
 
