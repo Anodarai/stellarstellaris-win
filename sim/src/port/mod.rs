@@ -181,6 +181,8 @@ impl Env {
 /// Every Rust part of the engine, registered (each ported module adds its own: one line here).
 pub fn registry() -> Registry {
     let mut r = Registry::default();
+    // the cost of a call through the switch itself (docs/rust_port.md section 5, "Cost of a call")
+    r.function("port.noop", "nothing: the cost of a call from Lua into a Rust part", |_, _| Ok(MultiValue::new()));
     crate::engine::register(&mut r);
     r
 }

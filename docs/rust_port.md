@@ -128,14 +128,275 @@ standing alone is therefore impossible. The port goes **phase by phase over a sh
 
 ## 5. Porting guide
 
-Stream P writes this section: how to port one phase or function, the registry, the world API,
-the parity command, and a worked example.
+How to move one phase, engine function or handler from Lua to Rust. The worked example is
+`systems.count_down` (the daily countdowns of flags and timed modifiers), the first part ported:
+`sim/src/engine/countdown.rs`.
+
+### 5.1 The steps
+
+1. **Find the seam.** A part is whatever the Lua reaches through one call: a phase
+   (`engine.systems`' `P["daily.galaxy"]`), an engine function (`count_down(what, stores)`), a
+   handler. Pick one whose inputs are the world and its arguments; what it reads of the remaining
+   Lua's own tables it must reach through `Cx::lua_fn` (slow; keep it out of loops) or wait until
+   that Lua is ported.
+2. **Write the Rust** in `sim/src/engine/<module>.rs` (or `sim/src/script/...`), with the Lua
+   file's header comment, and register it in that module's `register(r: &mut Registry)`, listed
+   once in `sim/src/engine/mod.rs`:
+   - `r.function(name, doc, |cx, args| ...)`: called with Lua values, returns Lua values. For what
+     is quick: a lookup, a leaf computation.
+   - `r.stepped(name, doc, |cx, args| Ok(Box::new(state)))`: anything that loops over many
+     objects. Its state implements `Steps::step(&mut self, cx) -> Ok(done)`; see 5.5.
+3. **Switch the Lua over**, where it defined or called its own version:
+   ```lua
+   local count_down = require("engine.rust").part("systems.count_down", function(what, stores)
+       each_object(stores, what == "flags" and count_down_flags or count_down_modifiers)
+   end)
+   ```
+   `rust.part(name, lua_fn)` returns the Rust function when `STELLAR_RUST` selects the part and the
+   world is the store (`STELLAR_WORLD=store`), else `lua_fn`. For a phase, `rust.has(name)` says
+   whether to call the Rust one.
+4. **Prove it runs**: `run 2` with the store settings (5.6) prints the switch's line in
+   `engine.report()`: `rust: STELLAR_RUST=all; parts: systems.count_down rust; Rust calls:
+   systems.count_down 10`.
+5. **Pass the gate** (5.4): `parity <save> <days> --rust <name>` must end with `PARITY:
+   identical`. Run it over a month boundary (40 days) at least, and on a second save when the part
+   is seasonal. Then sabotage it once (write a wrong value) and see the gate name the first
+   differing day and line: a gate that cannot fail proves nothing.
+6. **Measure** (5.7) and report the timings.
+7. **Delete the Lua** once the gate passes, moving its notes into the Rust file's header, and
+   record a golden side first for later runs (`--golden`, 5.4). Not yet possible while the table
+   world is the default: see 5.9.
+8. **Update the status table** (section 6).
+
+### 5.2 The switch
+
+- `STELLAR_RUST`, read once at load: unset or `all`, every Rust part; `none`, none; else a comma
+  list of names, a name ending in `*` a prefix (`phase:daily.*`).
+- A Rust part is taken only with `STELLAR_WORLD=store`, unless its Lua is gone (then it is always
+  taken, and the table world cannot run it).
+- Names: an engine function by its module and name (`systems.count_down`), a phase as
+  `phase:<kind>.<name>`, a handler as `trigger:<name>` / `effect:<name>` (stream S fixes these).
+- `RUST.port[name] = { kind, call, doc }` on the Lua side; `RUST.port_calls()` counts calls per
+  part; `rust.report()` (in `engine.report()`) says which side ran.
+
+### 5.3 The world API (`sim/src/world`)
+
+The same world the Lua reads, in the same memory: no copy. Types: `Block` (a block id), `Str` (an
+interned string id; equal texts, equal ids), `Ent` (an entry index; it moves when its block grows),
+`Value` (`Num`, `Text`, `Block` as read), `Token` (as written).
+
+| Lua (`engine.world`) | Rust (`World`) |
+|---|---|
+| `world.field(obj, key)` | `field(obj, key) -> Option<Value>` (the number when the text reads as one, as the Lua does) |
+| `world.path(obj, k1, k2)` | `path(obj, &[k1, k2])` |
+| `world.fields`, `list`, `blocks`, `statements` | the same names |
+| `world.set`, `append`, `insert`, `set_text`, `set_key`, `remove_value`, `remove_at` | `set`, `append`, `insert`, `set_text`, `set_key`, `remove_value`, `remove_pos` |
+| `world.set_entry(b, e, v)` | `set_entry_text(e, &lua_tostring(v))` (5.8: text, not a number) |
+| `world.remove_entry(b, e)` | `remove_entry(b, e)`, `remove_block_entry(b, child)` |
+| `world.all(kind)`, `world.ids[name]` | `all(kind)`, `objects(kind)` / `store_objects(name)` (id and block, the engine's order) |
+| `world.object(kind, id)` | `object(kind, id)` (a lookup by id text: not for hot loops) |
+| `world.meta[key]` | `meta(key)` |
+| `world.create`, `remove`, `ensure_store` | the same: they call the Lua side's (`engine.rust`'s `R.world`), which keeps `W.stores`/`W.ids` |
+| `world.write()` | `write_world()` |
+| `core.lua`'s `S.find`, `S.num`, `S.text`, ... | `find`, `num`, `txt`, `text_number`, `entries`, `at`, `count`, `key_is`, `kid` (a key's id, None when no string has that text: then no entry has it) |
+
+`tests/world_api.rs` checks the API against the Lua on a loaded save: `tonumber` on every interned
+string (70k), `number_text` and `tostring` on 56k doubles, every store's objects against
+`W.ids`/`W.bids`, and the world's text, 49 MB, byte for byte.
+
+How the two sides stay coherent (details in `sim/src/world/mod.rs`):
+
+- **Allocation is shared.** The main Lua state's allocation cursors live in the store (`pdx_alloc`,
+  its offset in `H.counters[63]`); Rust takes entries, blocks and index slots from the same chunks.
+  So the same writes in the same order give the same ids, and the written world is the same.
+- **The empty key index is shared** (`H.counters[62]`, tested as a mask).
+- **Objects come from a registry in the store** (root 12): `world = <root>`, and per store
+  `name = { holder ids bids }` in `W.ids`' order. `engine.store.world` keeps it in `add_store`,
+  `create`, `remove`, `place` and `ensure_store`. Rust reads it, so walking a store costs no call
+  into Lua.
+- **The Lua's tables stay the truth for objects** while Lua remains: Rust creates and removes
+  objects through the Lua side.
+
+### 5.4 The parity gate (`sim/examples/parity.rs`)
+
+```
+sim\cargo_msvc.cmd build --release --example parity
+parity <save.sav> <days> [--rust <names>] [--base <names>] [--out <dir>] [--no-daily] [--golden <dir>]
+```
+
+Each side is its own process (`parity --one`), the two at once: side a with
+`STELLAR_RUST=none` (or `--base`), side b with `--rust` (default `all`). It sets
+`STELLAR_WORLD=store`, `STELLAR_WORKERS=0` and, when unset, `STELLAR_STORE_SCALE=1`. It compares the
+random draw count and a hash of `engine.world.write()` after every day, the phase errors' text,
+and the gamestate written at the end (`save_text_at`) byte for byte. On a difference it runs both
+sides again to the first differing day and prints the first differing line with its path of keys.
+Exit code 0: identical.
+
+What a pass looks like (the humanorder3 2200.01.01 save, 4.6.1 game files):
+
+```
+draws: a 403270, b 403270
+days: 10 days, every day's draws and world equal
+errors: 0 in each, the same
+gamestate: identical, 49354633 bytes
+PARITY: identical
+```
+
+and a fail (the countdown made to write `days - 2`):
+
+```
+days: first difference on day 1: draws ... world ... / ...
+day 1: the world differs first at line ..., planets.planet.35.timed_modifier.items.[].days:
+  a: days=7199
+  b: days=7198
+PARITY: DIFFERENT
+```
+
+`--golden <dir>` keeps side a's record (`a.days`, `a.errors`, `a.time`, `a.gamestate`, `a.meta`)
+in `<dir>`: the first run records it, later runs with the same save, days and settings reuse it
+instead of running side a. Record it with `--base none` while the Lua is still there, and keep it
+for the part whose Lua you delete. A golden side cannot be rerun to the differing day, so a later
+difference is localized by its day only; to see the line, run without `--golden` from a commit that
+still has the Lua.
+
+The Lua must be deterministic for the gate to mean anything. On this save, Lua against Lua: 10 days
+(403,270 draws) identical; 40 days across a month (1,613,968 draws) identical once and a last digit
+apart on day 30 another time (a stockpile: `pairs` order, 5.8), fixed in `c97df2c`. Since then the
+countdowns in Rust against the Lua: 40 days, every day's world, the draws and the gamestate
+(49,184,385 bytes) identical.
+
+Golden records kept on this machine: `%LOCALAPPDATA%\stellarstellaris\parity\humanorder3_2200_10`
+and `..._40` (the humanorder3 2200.01.01 save, 10 and 40 days, all Lua, after `c97df2c`). A golden
+is only as good as the Lua it was recorded from: record it again after a change to the Lua that
+changes results.
+
+### 5.5 Slicing: a Rust part in pieces
+
+The platform runs a phase as a Lua coroutine with a deadline (`Runtime::resume_phase`); the Lua
+stops at `slice.check`/`slice.tick` or by the VM's count hook. Neither reaches into Rust: a hook
+does not run inside a Rust function, and Rust cannot yield a coroutine from its own stack. So a
+Rust part stops itself:
+
+- `resume_phase` sets the same deadline for Rust (`port::slice::set_deadline`, a thread-local).
+- A stepped part's loop asks `cx.check()` before each large object or `cx.tick()` before each small
+  one (a clock read every 32 calls). Past the deadline it returns `Ok(false)` from `step`, its
+  progress kept in its own fields (a cursor into the objects).
+- The Lua side (`engine.rust`'s `stepped`) then calls `slice.pause(site)`, which yields the phase's
+  coroutine only when `slice.sliced()`, and calls the next step when the platform resumes it.
+- `may_pause`: a step may stop only when the Lua side can yield (the phase is running in pieces).
+  Without it, a call from a whole tick, a tool or a test would loop for ever.
+- Take what a step walks (`store_objects(name)`) at the start of the store, as the Lua's
+  `ipairs(world.ids[name])` did, and keep it in the state.
+
+mlua's async functions were considered and rejected: they need a coroutine driven by an
+`AsyncThread`, and a plain `Runtime::phase` call outside a coroutine would break.
+
+A library that stops by blocking inside a callback (stream G's `stellar_graph::Graph::set_yield`
+assumes the phase runs on a thread or fiber of its own) does not fit this: nothing here can block a
+Rust stack mid-call and resume it later. Wrap such a library's work in a stepped part whose steps
+are pieces the library can return from (a node range, a pass), or give the whole engine one
+thread per phase when the last Lua is gone (stream T decides).
+
+### 5.6 Running it on Windows
+
+- `STELLARIS_DIR=H:\SteamLibrary\steamapps\common\Stellaris`, `STELLAR_WORLD=store`.
+- `STELLAR_STORE_SCALE=1`: Windows' default of 0.25 fills the store's index region (region 2)
+  while loading a 2200 save ("the store is full (region 2)").
+- `STELLAR_WORKERS=0`: with workers, exploration's worker pool fails in store mode
+  (`store/world.lua:149 attempt to index upvalue 'B'` in `find_stores`, from a worker). Not fixed;
+  the gate runs without workers anyway (a pool takes countries in the order threads get there).
+- A worktree needs the pdxscript submodule:
+  `git -c protocol.file.allow=always submodule update --init --reference <main checkout>/lib/stellar-lua-pdxscript lib/stellar-lua-pdxscript`.
+- `os.getenv` in LuaJIT reads the C runtime's copy of the environment, made at start-up:
+  `std::env::set_var` in the same process does not reach the Lua. Set the variables for a child
+  process (the gate and `tests/world_api.rs` do).
+- The store run loads a 2200 save in about 6.6 s and runs about 0.6 s a day on a quiet machine.
+
+### 5.7 What a call costs
+
+Measured on this machine (`port.noop`, a part that does nothing, 1M calls from Lua, best of 5):
+
+| Call | ns |
+|---|---|
+| a Lua function that does nothing (JIT-compiled) | 5.5 |
+| a Rust function part, no arguments | 36 |
+| the same with three numbers | 70 |
+| the same with one string | 88 |
+
+So a Rust part pays off for work over a loop, not for one call per object from a Lua loop: move
+the loop into Rust with it. Strings cost most; pass a few names, not one per item.
+
+The countdowns, 30 days of the humanorder3 save, `STELLAR_RUST=none` against `all`, two runs each
+(each phase also does other work, the same in both):
+
+| Phase | Lua, ms a day | Rust, ms a day |
+|---|---|---|
+| `daily.script_state_expiry` (the flags) | 7.3 / 7.6 | 3.8 / 3.8 |
+| `daily.galaxy` (the other stores' timed modifiers) | 6.8 / 5.8 | 3.7 / 3.7 |
+| `daily.colonies_parallel` (the planets' timed modifiers) | 9.2 / 10.4 | 7.7 / 7.9 |
+
+About 8 ms a day saved of 650–700. The run's total moves by more than that between runs on the same
+setting (19.2–21.2 s for 30 days), so it is not seen there.
+
+### 5.8 Pitfalls
+
+- **Text or number.** The Lua writes `tostring(x)` (`%.14g`) in some places and
+  `world.number_text(x)` (`%d` or `%.5f`, the zeros dropped) in others, and passing a number to a
+  writer makes a number token while passing a string makes a text token; the save writes the two
+  differently. Use `lua_tostring` and `number_text` from `world::text` exactly where the Lua used
+  `tostring` and `number_text`, and `set_entry_text` where the Lua passed text. The countdown writes
+  `tostring(days - 1)` as text, because `world.set_entry` did.
+- **`tonumber` is LuaJIT's.** `world.field` returns a number for any text `tonumber` reads: spaces
+  around, a sign, `1.`, `.5`, `1e5`, hex (`0x1F`, `0x1.8p1`), binary (`0b101`), `inf`, `nan`. Use
+  `lua_tonumber` (or `World::num_of`, cached per string), never Rust's `parse::<f64>`.
+- **LuaJIT's `%f` is wrong for tiny numbers.** `string.format("%.5f", v)` writes garbage for many
+  |v| below about 4.7e-153 (`1e-300` gives `828186723201256137.49931`); `number_text` writes the
+  zero C writes. Game values that small would have to decay for thousands of steps; the gate would
+  catch one.
+- **Iteration order.** Walk objects in `W.ids` order (`store_objects`), not by id and not in the
+  holder block's order (`place()` re-sorts by `id % gen`). Walk a block's entries in the Lua's
+  order, backwards where the Lua went backwards (the countdown removes while walking).
+- **Same allocation order.** Ids depend on the order of writes. A Rust port that writes the same
+  values in another order (two passes where the Lua made one, a scratch block the Lua did not make)
+  gives different block and entry ids, and the written world (which names some of them) differs.
+- **Attached Lua tables.** A Lua module that built a block as a table and put it into the world
+  keeps that table (`engine.store.engine_world`'s attached tables). A Rust write to that block is
+  not seen through the table. Do not port a part that writes blocks a remaining Lua module holds
+  that way; no check mode finds it yet, only the gate's results.
+- **The Lua's marks.** `W.version` counts object creations and removals (`create`, `remove`,
+  `place`); Rust's `create`/`remove` go through the Lua side, so it stays right. The live view's
+  write marks (`engine.store.live`) are not set by Rust's block writes: call `touch(kind, id)` where
+  the Lua's code marked the object.
+- **Random draws** go through `cx.rand()` / `cx.skip(n)`: the same generator and position the Lua
+  draws from (`RUST.rand()`), an error in a parallel phase. The draw count is part of the gate.
+- **Errors as the Lua's.** Where the Lua would raise (a `timed_modifier` that is a token, indexed
+  as a block), raise too: the phase errors are compared.
+- **`pairs` order is random per process.** LuaJIT seeds its string hash from the OS at start-up
+  (`LUAJIT_SECURITY_PRNG=1`), so `pairs` over string keys visits them in an order that changes from
+  run to run (and over table keys by address). Where the Lua adds doubles in a `pairs` loop the sum's
+  last digit can change between runs; a Rust port cannot match a random order. Before porting such
+  code, make the Lua's order explicit (sort the keys, or follow the definitions' order) in its own
+  commit, checked Lua against Lua over a month, as `c97df2c` did for the budget's balance.
+- **A part is chosen once**, at the Lua module's load: a part selected by `STELLAR_RUST` cannot be
+  switched mid-run.
+
+### 5.9 Deleting the Lua: open
+
+A Rust part needs the store world (`STELLAR_WORLD=store`). The default is still the table world
+(the store world took 50 s against 28 s for 180 days, docs/data_layer.md), and the Lua tests in
+`sim/tests/*.rs` run in it. Deleting a part's Lua now would leave the default run without that
+part (no countdowns). Until the store world is the default, a part keeps its Lua twin, used only by
+the table world, and `rust.part` picks the Rust one in the store world. The countdowns are ready to
+delete (`systems.lua`'s `count_down_flags` and `count_down_modifiers`; their notes are already in
+`countdown.rs`), with the golden records of 5.4 for the gate afterwards. Making the store world
+the default (its speed, and exploration's worker pool in store mode, 5.6) is the coordinating
+session's decision.
 
 ## 6. Status
 
 | Part | Session / branch | State |
 |---|---|---|
-| P platform and world | wave 1 | started |
+| P platform and world | `claude/rust-port-platform-a7719c` | done: world API (`sim/src/world`, `tests/world_api.rs`), switch (`sim/src/port`, `engine/rust.lua`), parity gate with goldens (`examples/parity.rs`), slicing for Rust parts, countdowns in Rust (40 days identical); the Lua twin kept until the store world is the default (5.9) |
 | X pdxscript | wave 1 | started |
 | D in-game DLL (design, core) | wave 1 | started |
 | G modifier graph (`crates/stellar-graph`) | wave 1 (started early: self-contained) | started |

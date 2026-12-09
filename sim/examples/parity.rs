@@ -2,7 +2,7 @@
 //! days twice, once all in Lua and once with the named Rust parts, and the two compared.
 //!
 //!   sim\cargo_msvc.cmd run --release --example parity -- <save.sav> <days> [--rust <names>]
-//!       [--base <names>] [--out <dir>] [--no-daily]
+//!       [--base <names>] [--out <dir>] [--no-daily] [--golden <dir>]
 //!
 //! Each run is its own process (this program with `--one`), so nothing is shared between them but
 //! the inputs. The runs use the store world (`STELLAR_WORLD=store`), no worker pool
@@ -20,6 +20,14 @@
 //! On a difference it reruns both sides to the first day that differs, writes both worlds there
 //! (`<out>/a_day<N>.txt`, `<out>/b_day<N>.txt`) and prints the first differing line with its path
 //! of keys (`country.0.modules.standard_economy_module.resources.energy`).
+//!
+//! `--golden <dir>` keeps side a's record (`a.days`, `a.errors`, `a.time`, `a.gamestate` and
+//! `a.meta`, which names the save, the days, the daily setting and the base) in `<dir>`: the first
+//! run records it, later runs with the same save, days and settings reuse it instead of running side
+//! a. This is the gate for a part whose Lua is deleted: record the golden while the Lua is still
+//! there (with `--base none`), and keep it. A golden side cannot be rerun to the first differing
+//! day, so a difference is then localized by the day only (rerun without `--golden`, from a commit
+//! that still has the Lua, to see the line).
 //!
 //! The run's own settings go through the environment as usual (STELLARIS_DIR, STELLAR_STORE_SCALE,
 //! ...); STELLAR_WORLD, STELLAR_WORKERS and STELLAR_RUST are set here. Exit code 0: identical.
@@ -180,6 +188,7 @@ fn main() {
     let mut base = "none".to_string();
     let mut out = std::env::temp_dir().join("stellar_parity");
     let mut daily = true;
+    let mut golden: Option<PathBuf> = None;
     let mut i = 3;
     while i < args.len() {
         match args[i].as_str() {
@@ -196,20 +205,43 @@ fn main() {
                 i += 1;
             }
             "--no-daily" => daily = false,
+            "--golden" => {
+                golden = Some(PathBuf::from(&args[i + 1]));
+                i += 1;
+            }
             a => panic!("unknown argument {a}"),
         }
         i += 1;
     }
     std::fs::create_dir_all(&out).expect("the output folder");
-    let (pa, pb) = (out.join("a"), out.join("b"));
-    println!("parity: {save_path}, {days} days; a: STELLAR_RUST={base}, b: STELLAR_RUST={rust}; files in {}", out.display());
+    let pb = out.join("b");
+    // side a: run here, or the golden record (reused when it matches, else recorded there)
+    let meta = format!("save {save_path}\ndays {days}\ndaily {daily}\nbase {base}\n");
+    let reuse = golden.as_ref().is_some_and(|g| std::fs::read_to_string(g.join("a.meta")).ok().as_deref() == Some(meta.as_str()));
+    let pa = match &golden {
+        Some(g) => {
+            std::fs::create_dir_all(g).expect("the golden folder");
+            g.join("a")
+        }
+        None => out.join("a"),
+    };
+    println!("parity: {save_path}, {days} days; a: STELLAR_RUST={base}{}, b: STELLAR_RUST={rust}; files in {}",
+        match (&golden, reuse) {
+            (Some(g), true) => format!(" (golden, reused from {})", g.display()),
+            (Some(g), false) => format!(" (recorded as the golden in {})", g.display()),
+            _ => String::new(),
+        },
+        out.display());
     let t = Instant::now();
     // the two sides run at once: separate processes, each single-threaded (no worker pool)
     let (ra, rb) = std::thread::scope(|s| {
-        let ja = s.spawn(|| spawn(&base, &save_path, days, &pa, daily, None));
+        let ja = s.spawn(|| if reuse { Ok(()) } else { spawn(&base, &save_path, days, &pa, daily, None) });
         let jb = s.spawn(|| spawn(&rust, &save_path, days, &pb, daily, None));
         (ja.join().unwrap(), jb.join().unwrap())
     });
+    if let (Some(g), false, Ok(())) = (&golden, reuse, &ra) {
+        std::fs::write(g.join("a.meta"), &meta).expect("the golden's meta");
+    }
     if let Err(e) = ra.and(rb) {
         println!("FAILED: {e}");
         std::process::exit(2);
@@ -240,7 +272,7 @@ fn main() {
     } else {
         println!("errors: {} in each, the same", a.errors.len());
     }
-    let ga = std::fs::read(out.join("a.gamestate")).expect("a.gamestate");
+    let ga = std::fs::read(format!("{}.gamestate", pa.display())).expect("a.gamestate");
     let gb = std::fs::read(out.join("b.gamestate")).expect("b.gamestate");
     if ga == gb {
         println!("gamestate: identical, {} bytes", ga.len());
@@ -253,7 +285,9 @@ fn main() {
         }
     }
     // the first differing day, localized: both sides again to that day, their worlds compared
-    if let Some(d) = first_day.filter(|_| daily) {
+    if let (Some(d), true) = (first_day.filter(|_| daily), golden.is_some()) {
+        println!("day {d}: side a is a golden record, not rerun (rerun without --golden from a commit with the Lua to see the line)");
+    } else if let Some(d) = first_day.filter(|_| daily) {
         let (sa, sb) = (out.join(format!("a_day{d}")), out.join(format!("b_day{d}")));
         let r = std::thread::scope(|s| {
             let ja = s.spawn(|| spawn(&base, &save_path, days, &sa, false, Some(d)));
