@@ -45,7 +45,7 @@ end
 
 -- the Rust parts work on the world in the store (sim/src/world): with the table world they are not
 -- taken while a Lua twin is there
-local store_world = os.getenv("STELLAR_WORLD") == "store"
+local store_world = os.getenv("STELLAR_WORLD") ~= "table"
 local ports = (RUST and RUST.port) or {}
 
 -- a stepped part's Rust function, driven to its end

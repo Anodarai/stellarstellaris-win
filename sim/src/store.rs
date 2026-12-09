@@ -82,12 +82,12 @@ pub struct Capacity {
 }
 
 impl Capacity {
-    /// The defaults, or `STELLAR_STORE_SCALE` times them (a factor, e.g. 0.25 on a small machine).
-    /// On Windows the default factor is 0.25: its allocator commits a large allocation at once,
-    /// where Linux maps pages as they are touched.
+    /// The defaults, or `STELLAR_STORE_SCALE` times them (a factor, e.g. 0.5 on a small machine).
+    /// The same on every system: Windows commits the regions at once (about 2.5 GB of commit
+    /// charge, no memory until a page is touched; Linux maps pages as they are touched), and a
+    /// quarter of them is too small for a 2200 save (its index region fills while loading).
     pub fn from_env() -> Capacity {
-        let default_scale = if cfg!(windows) { 0.25 } else { 1.0 };
-        let scale: f64 = std::env::var("STELLAR_STORE_SCALE").ok().and_then(|s| s.parse().ok()).unwrap_or(default_scale);
+        let scale: f64 = std::env::var("STELLAR_STORE_SCALE").ok().and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let s = |n: f64| (n * scale).max(1024.0);
         Capacity {
             entries: s(48.0 * 1048576.0) as u32,     // 768 MB virtual
