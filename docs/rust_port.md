@@ -419,16 +419,63 @@ Branch `rust-port` (local only, never pushed) collects the finished parts.
 |---|---|---|
 | P platform and world | `claude/rust-port-platform-a7719c` | done: world API (`sim/src/world`, `tests/world_api.rs`), switch (`sim/src/port`, `engine/rust.lua`), parity gate with goldens (`examples/parity.rs`), slicing for Rust parts, countdowns in Rust (40 days identical). Task 2: the store world is the default and 7% faster than the table world serially; exploration's workers run in it; the countdowns' Lua is deleted (5.9) |
 | X pdxscript (`crates/pdxscript`) | `claude/rust-port-pdxscript-4e87d0`, merged | done: 0 differences from the Lua on fuzz, 5,008 game files (60.6 MB) and 18 saves (2.1 GB); 13-26x faster. Not ported: the reader's `inline_script` callback (X2 takes it) |
-| G modifier graph (`crates/stellar-graph`) | `claude/rust-port-graph-8d0e91`, merged | done: bit-identical to LuaJIT in 4 oracles (23M values), the same 46,918 modifier types on 4.6.1, faster on every bench phase. Its `set_yield` blocks inside a callback; the sim's Rust parts stop by returning (5.5), so wiring it needs steps or a thread of its own |
+| G modifier graph (`crates/stellar-graph`) | `claude/rust-port-graph-8d0e91`, merged | done: bit-identical to LuaJIT in 4 oracles (23M values), the same 46,918 modifier types on 4.6.1, faster on every bench phase. Its `set_yield` blocks inside a callback; the sim's Rust parts stop by returning (5.5), so wiring it needs steps or a thread of its own. **Wiring waits on S core** (looked at 2026-12-09): the client reaches the graph through `engine.modifiers.incremental` (two trees, `h.values`/`h.parents`/`h.children`, `tree.owner`, `each_pending`/`peek`/`alive`, budgeted `mark`/`run`), whose parts come from `engine.modifiers` (2.5k lines evaluating script triggers per holder), and through `economy.lua`'s per-unit `cats:get`/`cats:chain` (`stellar.graph.economy.categories`, trigger blocks kept as Lua trees). Adapters over userdata would add a boundary call per read and be thrown away; port the monthly modifier phase whole (`modifiers`, `structure`, `incremental`, `world`, `world_source`, `check`) once S core's Rust evaluator exists, and the categories with the economy module (E). The graph's budgeted `mark`/`run` already return between pieces, so slicing needs nothing new |
 | L localisation (`crates/stellar-loc`) | coordinator, `rust-port-loc`, merged | done and wired: `sim/src/loc.rs` serves `engine.localisation`, `render.loctext` and `render.names` from the crate (`package.preload`); the three Lua modules (520 lines) are deleted. 0 differences against them in one VM on all 155,266 keys; load 0.15 s against 0.54 s; `has` costs about 0.5 us a call (the Lua-to-Rust boundary) |
-| newgame geometry (`crates/stellar-newgame`) | coordinator, `rust-port-newgame-geom`, merged | done: `triangle.lua` and `delaunay.lua`, 0 differences on 52 point sets, relax bit for bit; `luasort.rs` is LuaJIT's `table.sort` (G has a copy too: move both to one shared crate) |
+| newgame geometry (`crates/stellar-newgame`) | coordinator, `rust-port-newgame-geom` and `rust-port-newgame-wire`, merged | done and wired: `sim/src/newgame.rs` serves `engine.newgame.triangle` and `.delaunay`, the Lua is deleted; 0 differences on 52 + 195 point sets, relax bit for bit, new games (tiny, medium, huge) byte-identical; sorting is the shared `crates/stellar-luasort` |
+| newgame galaxy and lanes (`crates/stellar-newgame`) | coordinator, `rust-port-newgame-galaxy`, merged | done and wired: `sim/src/newgame_galaxy.rs` serves `engine.newgame.galaxy` and `.lanes` (996 lines of Lua deleted); 16 new games over every shape and size byte-identical; draws go through the Lua streams until `newgame/init.lua` is Rust. Left in `newgame/`: `init`, `empires`, `systems`, `planetgen`, `save`, `scenario`, `post`, `rng`, `fixed` (script-heavy: after S) |
 | D in-game DLL | `claude/rust-port-dll-b79f83` | **dropped** (out of scope, see section 4); the core merged earlier stays in `crates/` |
 | shared sort (`crates/stellar-luasort`) | coordinator, on `rust-port` | done: LuaJIT's `table.sort`, moved out of G and newgame; both crates' oracles still identical with it |
 | X2 script source (`crates/stellar-script-source`, `crates/stellar-vfs`) | `claude/unruffled-snyder-73f6eb`, merged | done: `lua/stellar/script/source.lua` in Rust, 0 differences on vanilla, 15 launcher mods and 113 workshop mods; 4.5x faster on vanilla (1.23 s against 5.60 s). `sim/src/vfs.rs` now re-exports `stellar-vfs`. Not wired: the ~85 Lua callers (its README lists them) |
 
-None of the crates is used by the sim, the renderer or the DLL yet, and there is no Cargo workspace:
+Of the crates, the sim uses `stellar-loc`, `stellar-newgame` and `stellar-luasort` so far. There is no Cargo workspace:
 each crate has its own target directory, and `pdxscript` and `stellar-graph` declare an empty
 `[workspace]` to strip when they join one.
 
 Known before the port, not caused by it: `vfs::tests::mounts_override_replace_and_sort` fails on
 Windows (it writes `A.txt` and `a.txt`, one file there).
+
+## 7. Parity with the official game
+
+Once the port is done, the work moves on to parity with the game itself, measured with
+`sim/examples/diff.rs`: it loads one of the game's saves, runs N days and compares the world field by
+field with a later save of the same game.
+
+**Baseline, 2026-12-09 (`rust-port` at `638c177`):**
+- **Input:** `humanorder4`, `autosave_2200.07.01.sav` run 180 days against the game's
+  `autosave_2201.01.01.sav`. The command, from `sim` (in PowerShell, with `CARGO_TARGET_DIR` and
+  `STELLARIS_DIR` set as in 5.6):
+  `cargo_msvc.cmd run --release -j 1 --example diff -- <2200.07.01.sav> <2201.01.01.sav> 25`.
+- **Caveats:** the saves were written by 4.6.0, while the game files read are 4.6.2's. The player's
+  orders between the two saves are not in them, so the player's country drifts on its own.
+- **Result:** 1,868,531 fields equal and 48,353 differ (**97.5%**) in the 41 stores; 180 days in
+  101.9 s, no phase errors. The random stream drew 7,895,982 times; the game drew 7,955,579 (the
+  second save's position less the first's), 0.75% more.
+- **Exact:** 22 stores, among them ambient objects, buildings, districts, megastructures, sectors,
+  species, zones and patron relations, plus deposits, planets and construction queues at 99.9%.
+- **Worst stores:**
+
+  | Store | Equal | Most frequent differences |
+  |---|---|---|
+  | `construction.item_mgr.items` | 69.4% | items the game started or finished and we did not (8 only here, 25 only there) |
+  | `colony` | 84.7% | monthly growth data, `employable_pops`, `pop_jobs` |
+  | `pop_groups` | 89.0% | `ethos.pops`, `crime`, `housing_usage` / `month_start_size` |
+  | `situations` | 90.7% | |
+  | `fleet` | 92.8% | `movement_manager.last_ftl_jump`, path nodes (65 fleets only here, 25 only there) |
+  | `pop_jobs` | 93.7% | `bonus_workforce`, `workforce`, `workforce_limit` |
+  | `ships` | 94.5% | rotation, heading and target coordinates |
+  | `country` | 97.5% | `ai.strategy.value`, `highest_intel_level`, `sensor_range_fleets`, `hyperlane_systems` |
+  | `ship_design` | 100% of shared fields | 839 designs only here (the AI makes designs the game does not keep) |
+  | `leaders` | 99.1% | 71 only here |
+
+- **What the run reports as missing:**
+  - **Phases not modelled:** `daily.modifiers_1`, `daily.modifiers_2`, `daily.leaders`, `yearly.cleanup`.
+  - **Effects not applied:** `set_owner` (72).
+  - **Reads the save does not answer:** `modifier` 949, `leader.has_valid_civic` 576, `planet.owner`
+    500, `country.leader_class` 216, `leader.has_origin`, `country.is_ruler`, `leader.has_owner` (72 each).
+  - **Not modelled:** technology completion and the AI's next pick, special project completion,
+    leader level-ups (no traits offered), colony ship construction.
+  - **Errors:** `engine/script/creation.lua:850`, "'struct 191' cannot be indexed with 'number'"
+    (twice).
+
+Full output: `%TEMP%\claude\s\514179008104\scratchpad\parity_diff_180.txt` (not kept; rerun at
+`638c177` to reproduce). A 4.6.2 baseline needs two saves of one 4.6.2 game.
