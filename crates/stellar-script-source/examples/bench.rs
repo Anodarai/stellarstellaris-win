@@ -210,7 +210,8 @@ fn main() {
             let mut n = 0;
             for f in &sources {
                 if let Ok(doc) = fs.parse(f) {
-                    let mut cx = Context::at(format!("file: {f}").as_bytes());
+                    let location = format!("file: {f}");
+                    let mut cx = Context::at(location.as_bytes());
                     n += src::expand(&fs, doc.root(), &mut cx).is_some() as usize;
                 }
             }
