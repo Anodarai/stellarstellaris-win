@@ -106,18 +106,11 @@ Listing is the filesystem's cost on both sides. With mods, parsing dominates and
   fuzz texts x 3 modes and 4,794 game script files.
 - The sim's two timing tests `preempt::tests::preempts_*_code` fail identically on the base commit.
 
-## Wiring (callers of `stellar.script.source`, not changed here)
+## Wiring
 
-- `lua`: `init.lua`
-- `lua/stellar/graph`: `modifier_types.lua`, `modifiers.lua`; `lua/stellar/script`: `shadow.lua`
-- `sim/lua/engine`: `defs`, `economy`, `exploration`, `localisation`, `modifiers`, `reload`, `research`
-- `sim/lua/engine/ai`: `designer`, `navy`, `shipbuilding`; `ai/economy`: `plans`;
-  `engine/economy`: `units`; `engine/fleets`: `actions`, `create`, `movement`;
-  `engine/newgame`: `empires`, `init`, `planetgen`, `scenario`, `systems`;
-  `engine/script`: `creation`, `objects_fleets`; `engine/store`: `bridge`
-- `sim/lua/simscript`: `db`, `modcheck`; `simscript/handlers`: `diplomacy_federations`,
-  `fleet_create`, `planet_effects`
-- `sim/render/lua/render` (17 files) and `render/windows` (26 files):
-  `grep -rl stellar.script.source sim/render/lua`
-- `tools`: `graph_mapping`, `make_modifier_types`, `modifier_types_test`; `tools/dev/everything.lua`
-- `sim/src/runtime.rs` only mentions it in a comment.
+Wired into the sim by `sim/src/script_source` (`package.preload["stellar.script.source"]`, with
+`pdxscript`): see `docs/rust_port.md`. `lua/stellar/script/source.lua` and this crate's mlua oracle
+(`tests/oracle*`, `examples/bench.rs`) were deleted after the same-VM gate (`sim/examples/script_gate.rs`)
+showed 0 differences on vanilla and with 15 mods. The in-game DLL's `lua/init.lua` and
+`lua/stellar/script/shadow.lua`, `tools/dev/everything.lua` and the standalone LuaJIT graph tools
+still `require("stellar.script.source")` and do not load until they are moved.

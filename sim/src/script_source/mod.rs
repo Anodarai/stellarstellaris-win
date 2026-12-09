@@ -69,9 +69,6 @@ pub fn register(lua: &Lua) -> mlua::Result<()> {
     Ok(())
 }
 
-pub static PARSE_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static BUILD_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 /// `require("pdxscript")`.
 fn pdxscript_module(lua: &Lua) -> mlua::Result<Table> {
     let m = lua.create_table()?;
@@ -80,15 +77,9 @@ fn pdxscript_module(lua: &Lua) -> mlua::Result<Table> {
         "parse",
         lua.create_function(|lua, (text, name): (mlua::String, Option<mlua::String>)| {
             let name = name.map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "<text>".to_string());
-            let t0 = std::time::Instant::now();
-            let parsed = pdxscript::parse(text.as_bytes().to_vec(), &name);
-            let t1 = std::time::Instant::now();
-            PARSE_NS.fetch_add((t1 - t0).as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
-            match parsed {
+            match pdxscript::parse(text.as_bytes().to_vec(), &name) {
                 Ok(doc) => {
-                    let t = document_table(lua, &doc, &name)?;
-                    BUILD_NS.fetch_add(t1.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
-                    Ok((Value::Table(t), Value::Nil))
+                    Ok((Value::Table(document_table(lua, &doc, &name)?), Value::Nil))
                 }
                 Err(e) => Ok((Value::Nil, Value::String(lua.create_string(&e.message)?))),
             }
