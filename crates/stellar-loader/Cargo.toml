@@ -1,0 +1,22 @@
+[package]
+name = "stellar-loader"
+version = "0.1.0"
+edition = "2021"
+description = "Loads stellar-injected.dll into a running Stellaris (development; the proxy version.dll is the normal way)"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "stellar-loader"
+path = "src/main.rs"
+
+[dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+] }

@@ -1,0 +1,42 @@
+[package]
+name = "stellar-injected"
+version = "0.1.0"
+edition = "2021"
+description = "StellarStellaris' DLL in the game: finds the game's code by stellar-fnmatch signatures and hooks it (DESIGN.md)"
+license = "MIT"
+publish = false
+
+[lib]
+name = "stellar_injected"
+# the DLL (copied as stellar-injected.dll), and an rlib for the tools and tests
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "stellar-resolve"
+path = "src/bin/stellar-resolve.rs"
+
+[dependencies]
+# the stellar-fnmatch engine (lib/lua_fnmatch: `git submodule update --init lib/lua_fnmatch`, then
+# inside it `git submodule update --init lua_fnmatch/lib/stellar-fnmatch`); its Rust API, not its C ABI
+lua_fnmatch_engine = { path = "../../lib/lua_fnmatch/lua_fnmatch/engine" }
+stellar-fnmatch = { path = "../../lib/lua_fnmatch/lua_fnmatch/lib/stellar-fnmatch" }
+# the version and features stellar-fnmatch uses
+iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder", "instr_info", "intel"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 16
+debug = 1
