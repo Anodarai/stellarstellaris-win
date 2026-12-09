@@ -63,18 +63,21 @@ function O.publish_world(W)
     end
 end
 
--- the world in the store (STELLAR_WORLD=store): nothing is published. An object is found in its
+-- the world in the store (the default; not with STELLAR_WORLD=table): nothing is published. An object is found in its
 -- store's own block (`country = { <id> = { ... } }`) through that block's key index, and the ids
 -- are that block's keys, in the save's order: the world's data, read in place by any state.
 local S = require("engine.store.core")
-local IN_STORE = os.getenv("STELLAR_WORLD") == "store"
+local IN_STORE = os.getenv("STELLAR_WORLD") ~= "table"
 local holders            -- store name -> its block id, found once per state from the world's root
 local KIDS = {}          -- an id -> its key's string id (this state's cache of the interned key)
+-- (the first use's search apart: a closure in holder's body stops the JIT from compiling it, and
+-- with it every world.object of the caller's loop)
+local function find_holders()
+    holders = {}
+    require("engine.store.world").find_stores(S.H.roots[0], function(n, bid) holders[n] = bid end)
+end
 local function holder(name)
-    if holders == nil then
-        holders = {}
-        require("engine.store.world").find_stores(S.H.roots[0], function(n, bid) holders[n] = bid end)
-    end
+    if holders == nil then find_holders() end
     return holders[name]
 end
 local function store_get(name, id)
@@ -88,8 +91,7 @@ local function store_get(name, id)
     if not k then return nil end
     local i = S.find(h, k)
     if not i then return nil end
-    local e = S.E[i]
-    if e.kind == S.BLOCK then return e.v.u.a end
+    if S.E8[i * 16 + 4] == S.BLOCK then return S.E32[i * 4 + 2] end
     return nil
 end
 local IDS = {}           -- store name -> the ids, read from its block (per refresh)
