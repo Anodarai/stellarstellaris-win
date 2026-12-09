@@ -511,7 +511,16 @@ field with a later save of the same game.
   start of the line; two more `NO_SPACE` lists) and the 4.6 meta (`mods`; an observer's empty
   portrait, flag and zeros): 0.023-0.076% of lines in another layout (5,754 lines before on the
   2200 save). The 2300.01.01 save's meta is the game's empty one although its `player` names
-  country 0 (a benchmark save; nothing in the gamestate says why), so its meta check fails.
+  country 0 (a benchmark save; nothing in the gamestate says why), so its meta check fails; the
+  2450.01.01 save's meta is the same empty one.
+- **More layouts** (the 2200.07.01 save's gamestate is now written back byte for byte): a fleet
+  action script's effect blocks followed by an empty line (`find_planet`, `wait` inside a
+  `repeat`'s or `find_planet`'s `data`, not the `found_planet` parameter), a starbase's `modules`
+  and `buildings` on one line, `control_groups` without the ` ` line, the shroud module's
+  `last_month_attunement_offset` followed by an empty line, `stored_techpoints_for_tech` indented
+  twice, the name database's lists with every key at column 0, and quoted keys broken before `=`
+  in `saved_leaders`, `culled_dna_list` and `rarity`. Lines in another layout: 2200.07.01 0 (was
+  1,233), 2258 0.018%, 2300 0.023%, 2450 0.022%.
 - **Late saves** (2258, 2300, 2450): they did not load (the store's index region, raised) and a
   month of the 2258 save stopped every day in exploration (country 125, destroyed and its id given
   to a new country: `W.create` now takes the `none` slot back); the 31 days now run without

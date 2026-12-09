@@ -53,10 +53,39 @@ local BLANK_BEFORE = { storm_influence_groups = true, deeds = true, completed_ca
 -- the maps whose keys after the first the game writes at the start of the line (`7=` indented,
 -- then `16777221=` at column 0) [V 4.6 saves: 6,195 of 6,195]
 local KEYS_AT_LINE_START = { species_information = true }
+-- the maps whose keys the game writes at the start of the line, the first too
+-- (`random_name_database={ custom_star_names={` then `treasure_star_names=` at column 0) [V 4.6.0's
+-- 2200.07.01 save: 4 of 4]
+local ALL_KEYS_AT_LINE_START = { custom_star_names = true, custom_planet_names = true }
+-- the maps whose quoted keys the game ends with a line break, the `=` at column 0
+-- (`saved_leaders={ "clone_army_main_species_generic_portrait"\n=276 }`, the grand archive's
+-- `culled_dna_list` and `rarity`) [V 4.6.0's 2200.07.01 save: 3 of 3; the name counters'
+-- `"HUMAN1_SHIP_Indus"=1` and `"gunship"="70"` stay on one line]
+local BREAK_QUOTED_KEY = { saved_leaders = true, culled_dna_list = true, rarity = true }
 -- the keyed blocks the game follows with an empty line, by key, or by `<grandparent>/<key>` where
 -- the key alone is too common (`patron_relations={ 0={ position={ } ... } }`) [V 4.6.0's saves: 19
 -- of 19, 152 of 152]
-local BLANK_AFTER = { attunement = true, month_start_attunement = true, ["patron_relations/position"] = true }
+local BLANK_AFTER = { attunement = true, month_start_attunement = true, ["patron_relations/position"] = true,
+    last_month_attunement_offset = true }  -- [V 4.6.0's 2200.07.01 save: the shroud module's, 19 of 19]
+-- the blocks whose entries the game indents twice (`stored_techpoints_for_tech={` at 3 tabs, its
+-- entries at 8) [V 4.6.0's 2200.07.01 save: 6 of 6 entries in 5 blocks; why twice is not known [I]]
+local DOUBLE_INDENT = { stored_techpoints_for_tech = true }
+-- a fleet action's script (`actions={ repeat={ data={ find_planet={ found_planet={ wait={ } } } }
+-- current={ find_planet={ data={ ... } } } } }`: the `data` of a `repeat` or a `find_planet`): the
+-- game follows its effects' blocks (`find_planet`, `wait`) with an empty line at any depth, not
+-- the blocks an effect takes as a parameter (`found_planet`) [V 4.6.0's 2200.07.01 save: 115 of 115
+-- with the line, 130 `found_planet` and the 30 blocks outside a `data` without; that effects write
+-- the line is the reading that fits [I]]
+local SCRIPT_DATA_UNDER = { ["repeat"] = true, find_planet = true }
+local SCRIPT_PARAMS = { found_planet = true }
+-- the blocks of `key=text` entries the game writes without line breaks, each entry after the
+-- inner indent and the `}` after the outer: a starbase's `modules` and `buildings`
+-- (`{\n\t\t\t\t0=shipyard\t\t\t\t1=solar_panel_network\t\t\t}`) [V 4.6.0's 2200.07.01 save: 105 of
+-- 105; the country's `modules` hold blocks and are not touched]
+local ONE_LINE = { modules = true, buildings = true }
+-- the maps whose values' anonymous blocks the game writes without the ` ` line after them, by the
+-- map's key: `control_groups={ 0={ { type id } } }` [V 4.6.0's 2200.07.01 save: 72 of 72]
+local NO_SPACE_UNDER = { control_groups = true }
 local function is_date(t)
     return t.quoted and t.text:find("^%-?%d+%.%d+%.%d+$") ~= nil
 end
@@ -68,6 +97,16 @@ local function token_text(t)
         return '"' .. t.text .. '"'
     end
     return t.text
+end
+
+-- every entry `key=text`
+local function all_keyed_texts(b)
+    for i = 1, #b do
+        if not b[i].op or b[i].value.text == nil then
+            return false
+        end
+    end
+    return true
 end
 
 local function all_tokens(b)
@@ -87,6 +126,7 @@ function savegame.write(tree)
         out[n] = s
     end
     local entries
+    local in_script = false  -- inside a fleet action's script (SCRIPT_DATA_UNDER)
 
     local function block_value(v, indent, key, parent)
         -- (a typed block, `rgb { 1 2 3 }`: the game's saves have none; written as the parser reads it)
@@ -99,7 +139,18 @@ function savegame.write(tree)
             return
         end
         put("\n" .. indent .. "{\n")
-        entries(v, indent .. "\t", key, parent)
+        if ONE_LINE[key] and #v > 0 and all_keyed_texts(v) then
+            for i = 1, #v do
+                put(indent .. "\t" .. token_text(v[i].key) .. v[i].op .. token_text(v[i].value))
+            end
+            put(indent .. "}\n")
+            return
+        end
+        local inner = indent .. "\t"
+        local enter = not in_script and key == "data" and parent ~= nil and SCRIPT_DATA_UNDER[parent]
+        if enter then in_script = true end
+        entries(v, DOUBLE_INDENT[key] and inner .. inner or inner, key, parent)
+        if enter then in_script = false end
         put(indent .. "}\n")
     end
 
@@ -107,6 +158,7 @@ function savegame.write(tree)
     function entries(b, indent, key, parent)
         local line = nil      -- unquoted values waiting for their line
         local prev_anon = false
+        local no_space = NO_SPACE[key] or (parent ~= nil and NO_SPACE_UNDER[parent]) or false
         local keyed = 0
         for i = 1, #b do
             local e = b[i]
@@ -114,7 +166,9 @@ function savegame.write(tree)
                 if line then put(indent .. concat(line, " ") .. " \n") line = nil end
                 local v = e.value
                 keyed = keyed + 1
-                put((keyed > 1 and KEYS_AT_LINE_START[key] and "" or indent) .. token_text(e.key) .. e.op)
+                local at_start = ALL_KEYS_AT_LINE_START[key] or (keyed > 1 and KEYS_AT_LINE_START[key])
+                local break_key = BREAK_QUOTED_KEY[key] and e.key.quoted
+                put((at_start and "" or indent) .. token_text(e.key) .. (break_key and "\n" or "") .. e.op)
                 if v.text then
                     if indent ~= "" and is_date(v) and not NOT_DATE[e.key.text] then put(indent) end
                     put(token_text(v) .. "\n")
@@ -127,7 +181,10 @@ function savegame.write(tree)
                 else
                     local k = e.key.text
                     block_value(v, indent, k, key)
-                    if BLANK_AFTER[k] or (parent and BLANK_AFTER[parent .. "/" .. k]) then put("\n") end
+                    if BLANK_AFTER[k] or (parent and BLANK_AFTER[parent .. "/" .. k])
+                        or (in_script and not SCRIPT_PARAMS[k]) then
+                        put("\n")
+                    end
                 end
                 prev_anon = false
             elseif e.param then
@@ -153,7 +210,7 @@ function savegame.write(tree)
                     put("\n")
                 elseif not prev_anon then
                     put(indent .. "\n")
-                elseif NO_SPACE[key] then
+                elseif no_space then
                     put("\n")
                 end
                 local pair = PAIRS[key] and pair_of(e)
@@ -169,7 +226,7 @@ function savegame.write(tree)
                     entries(e, indent .. "\t", key)
                     put(indent .. "}\n")
                 end
-                if not NO_SPACE[key] and not BLANK_BEFORE[key] then put(" \n") end
+                if not no_space and not BLANK_BEFORE[key] then put(" \n") end
                 prev_anon = true
             end
         end
