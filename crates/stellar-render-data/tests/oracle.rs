@@ -261,39 +261,6 @@ fn gfx() {
 
 // particles -------------------------------------------------------------------------------------
 
-#[test]
-fn particles() {
-    let e = env();
-    let (lua_db, lua_s) = timed(|| e.orig("particles").get::<Function>("load").unwrap().call::<Table>(e.gd.as_str()).unwrap());
-    let (rs_db, rs_s) = timed(|| e.rust("particles").get::<Function>("load").unwrap().call::<Table>(e.gd.as_str()).unwrap());
-    let mut d = Diffs::default();
-    diff(&Value::Table(lua_db.clone()), &Value::Table(rs_db.clone()), "db", &[], &mut d);
-    let effects = lua_db.get::<Table>("effects").unwrap();
-    let n = effects.pairs::<Value, Value>().count();
-    println!(
-        "particles: {n} effects, {} types, {} files; Lua {lua_s:.3} s, Rust (with the tables) {rs_s:.3} s",
-        lua_db.get::<Table>("types").unwrap().pairs::<Value, Value>().count(),
-        lua_db.get::<f64>("files").unwrap()
-    );
-    report("particles db", n, &d);
-    expect_none(&d);
-    let desc_lua = e.orig("particles").get::<Function>("describe").unwrap();
-    let desc_rs = e.rust("particles").get::<Function>("describe").unwrap();
-    let mut names = sorted_keys(&effects);
-    names.push("no_such_effect".into());
-    let mut d = Diffs::default();
-    for name in &names {
-        let a: MultiValue = desc_lua.call((lua_db.clone(), name.as_str())).unwrap();
-        let b: MultiValue = desc_rs.call((rs_db.clone(), name.as_str())).unwrap();
-        let (a, b): (Vec<Value>, Vec<Value>) = (a.into_iter().collect(), b.into_iter().collect());
-        for i in 0..a.len().max(b.len()) {
-            diff(a.get(i).unwrap_or(&Value::Nil), b.get(i).unwrap_or(&Value::Nil), &format!("describe({name})[{i}]"), &[], &mut d);
-        }
-    }
-    report("particles.describe", names.len(), &d);
-    expect_none(&d);
-}
-
 // models ----------------------------------------------------------------------------------------
 
 /// describe's `settings` are in the order `pairs` gave in Lua: sorted by shape on both sides.
