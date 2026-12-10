@@ -3,6 +3,8 @@
 //! (TRIG, EFF, LINKS, LISTS) as a shim: the Rust walker runs the handler itself when it finds the
 //! shim there, and the Lua that calls the shim gets the same handler (DESIGN.md section 4).
 
+pub mod planet;
+
 use std::rc::Rc;
 
 use crate::script::core::{Sx, R};
@@ -90,9 +92,10 @@ impl Builder {
     }
 }
 
-/// Every handler ported: the core's, then the areas' (none yet: their sessions add one line each).
+/// Every handler ported: the core's, then the areas' (their sessions add one line each).
 pub fn all() -> Handlers {
     let mut b = Builder::default();
     crate::script::builtin::register(&mut b);
+    planet::register(&mut b);
     Handlers { regs: Rc::new(b.regs) }
 }

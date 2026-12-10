@@ -141,6 +141,8 @@ pub struct Sx {
     pub yes_stmt: Table,
     /// E's functions' names as Lua strings
     pub e_names: RefCell<HashMap<&'static str, LStr>>,
+    /// the Lua modules handlers call (`Sx::module`)
+    pub modules: RefCell<HashMap<&'static str, Table>>,
 }
 
 /// Lua strings read often.
@@ -285,6 +287,7 @@ impl Sx {
             pins: RefCell::new(Pins::new(lua)?),
             depth: Cell::new(0),
             e_names: RefCell::new(HashMap::new()),
+            modules: RefCell::new(HashMap::new()),
         })
     }
 
@@ -597,6 +600,22 @@ impl Sx {
             Some(f) => f.call(args),
             None => err(format!("attempt to call field '{name}' (a nil value)")),
         }
+    }
+
+    /// The world in the store (sim/src/world), the one the Lua reads and writes.
+    pub fn world(&self) -> R<Rc<crate::world::World>> {
+        crate::port::world_of(&self.lua()?)
+    }
+
+    /// require(name), for the Lua modules a handler still calls (kept: one table per module).
+    pub fn module(&self, name: &'static str) -> R<Table> {
+        if let Some(t) = self.modules.borrow().get(name) {
+            return Ok(t.clone());
+        }
+        let require: Function = self.lua()?.globals().get("require")?;
+        let t: Table = require.call(name)?;
+        self.modules.borrow_mut().insert(name, t.clone());
+        Ok(t)
     }
 
     /// sync(): pending engine effects applied before a read

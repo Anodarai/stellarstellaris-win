@@ -54,6 +54,14 @@ return function(eval, H)
     local function on_action(name, ...)
         if objects.on_action then pcall(objects.on_action, name, ...) end
     end
+    -- a table's keys in order: `pairs` differs from process to process, and the loops below take
+    -- "the first", sum weights or write the keys in turn
+    local function sorted_keys(t)
+        local out = {}
+        for k in pairs(t) do out[#out + 1] = k end
+        table.sort(out)
+        return out
+    end
 
     -- the colony's buildings in the order of its buildings_cache: { id, block, zone block }
     local function buildings(c)
@@ -196,8 +204,9 @@ return function(eval, H)
     local function predecessor(btype)
         if not upgraded_from then
             upgraded_from = {}
-            for name, d in pairs(defs.folder("common/buildings") or {}) do
-                for _, u in ipairs(names(d.block, "upgrades")) do
+            local folder = defs.folder("common/buildings") or {}
+            for _, name in ipairs(sorted_keys(folder)) do
+                for _, u in ipairs(names(folder[name].block, "upgrades")) do
                     upgraded_from[u] = upgraded_from[u] or name
                 end
             end
@@ -518,7 +527,9 @@ return function(eval, H)
         local sc = eval.new_ctx(S("planet", pid))
         for _ = 1, 3 do
             local cands, total = {}, 0
-            for name, d in pairs(defs.folder("common/planet_modifiers") or {}) do
+            local folder = defs.folder("common/planet_modifiers") or {}
+            for _, name in ipairs(sorted_keys(folder)) do
+                local d = folder[name]
                 local pot = defs.field(d.block, "potential")
                 local ok = type(pot) ~= "table" or eval.trigger(pot, sc)
                 local sp = defs.field(d.block, "spawn_chance")
@@ -531,7 +542,6 @@ return function(eval, H)
                 end
             end
             if total <= 0 then break end
-            table.sort(cands, function(a, b) return a[1] < b[1] end)
             local r = (draw() % 1000000) / 1000000 * total
             local pick
             for _, x in ipairs(cands) do
@@ -550,7 +560,9 @@ return function(eval, H)
     local function deposit_candidates(pid, pred)
         local sc = eval.new_ctx(S("planet", pid))
         local out, total = {}, 0
-        for name, d in pairs(defs.folder("common/deposits") or {}) do
+        local folder = defs.folder("common/deposits") or {}
+        for _, name in ipairs(sorted_keys(folder)) do
+            local d = folder[name]
             if pred(name, d.block) then
                 local pot = defs.field(d.block, "potential")
                 if type(pot) ~= "table" or eval.trigger(pot, sc) then
@@ -563,7 +575,6 @@ return function(eval, H)
                 end
             end
         end
-        table.sort(out, function(a, b) return a[1] < b[1] end)
         return out, total
     end
     local function pick_weighted(cands, total)
@@ -1140,7 +1151,8 @@ return function(eval, H)
             local oka, applied = pcall(econ.apply, t.category or "terraforming", "cost", cost, 1, cid and econ.modifiers("colony", cid) or {}, cctx)
             if oka and type(applied) == "table" then cost = applied end
             local stock = world.path(world.object("country", who), "modules", "standard_economy_module", "resources")
-            for r, v in pairs(cost) do
+            for _, r in ipairs(sorted_keys(cost)) do
+                local v = cost[r]
                 if type(stock) == "table" and v ~= 0 then
                     world.set(stock, r, (tonumber(world.field(stock, r)) or 0) - v)
                 end
