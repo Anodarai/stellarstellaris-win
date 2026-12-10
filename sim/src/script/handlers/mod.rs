@@ -2,8 +2,14 @@
 //! (one file per `simscript/handlers/<area>.lua`). A handler is installed into the Lua registry
 //! (TRIG, EFF, LINKS, LISTS) as a shim: the Rust walker runs the handler itself when it finds the
 //! shim there, and the Lua that calls the shim gets the same handler (DESIGN.md section 4).
+//!
+//! An area whose Lua is deleted is in [`AREAS`]: `require("simscript.handlers.<area>")` finds it
+//! in `package.preload` (`script::preload`), so it is installed where its file was loaded, with
+//! script.core or without it.
 
 use std::rc::Rc;
+
+use mlua::Table;
 
 use crate::script::core::{Sx, R};
 use crate::script::ctx::Ctx;
@@ -14,6 +20,9 @@ pub type TrigFn = fn(&Sx, &Stmt, &Ctx) -> R<bool>;
 pub type EffFn = fn(&Sx, &Stmt, &Ctx) -> R<()>;
 pub type LinkFn = fn(&Sx, Option<&Scope>, &Ctx) -> R<Option<Scope>>;
 pub type ListFn = fn(&Sx, Option<&Scope>, &Ctx) -> R<Vec<Scope>>;
+/// `eval.TVAL[name](ctx, e)`: the number the trigger compares, or nil (`e` may be no statement:
+/// the handler reads `e.value` itself)
+pub type ValueFn = fn(&Sx, &Ctx, Option<&Table>) -> R<Option<f64>>;
 
 #[derive(Clone, Copy)]
 pub enum Handler {
@@ -21,6 +30,7 @@ pub enum Handler {
     Effect(EffFn),
     Link(LinkFn),
     List(ListFn),
+    Value(ValueFn),
 }
 
 impl Handler {
@@ -31,6 +41,7 @@ impl Handler {
             Handler::Effect(_) => "EFF",
             Handler::Link(_) => "LINKS",
             Handler::List(_) => "LISTS",
+            Handler::Value(_) => "TVAL",
         }
     }
 
@@ -41,6 +52,7 @@ impl Handler {
             Handler::Effect(_) => "effect",
             Handler::Link(_) => "link",
             Handler::List(_) => "list",
+            Handler::Value(_) => "value",
         }
     }
 }
@@ -51,6 +63,18 @@ pub struct Reg {
     /// eval.lua's own (installed only while the registry still holds eval.lua's function: an area
     /// module may have replaced it)
     pub core: bool,
+    pub when: When,
+}
+
+/// When an area's handler goes into its registry.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum When {
+    /// always; what it replaces is `Sx::prevs`'
+    Always,
+    /// only over a handler already there
+    Over,
+    /// only where there is none
+    Absent,
 }
 
 #[derive(Default, Clone)]
@@ -61,36 +85,58 @@ pub struct Handlers {
 #[derive(Default)]
 pub struct Builder {
     pub regs: Vec<Reg>,
+    /// run once after an area's handlers are installed
+    pub setups: Vec<fn(&Sx) -> R<()>>,
 }
 
 impl Builder {
+    pub fn setup(&mut self, f: fn(&Sx) -> R<()>) {
+        self.setups.push(f);
+    }
+    fn add(&mut self, name: &'static str, h: Handler, core: bool, when: When) {
+        self.regs.push(Reg { name, h, core, when });
+    }
     pub fn trigger(&mut self, name: &'static str, f: TrigFn) {
-        self.regs.push(Reg { name, h: Handler::Trigger(f), core: false });
+        self.add(name, Handler::Trigger(f), false, When::Always);
     }
     pub fn effect(&mut self, name: &'static str, f: EffFn) {
-        self.regs.push(Reg { name, h: Handler::Effect(f), core: false });
+        self.add(name, Handler::Effect(f), false, When::Always);
     }
     pub fn link(&mut self, name: &'static str, f: LinkFn) {
-        self.regs.push(Reg { name, h: Handler::Link(f), core: false });
+        self.add(name, Handler::Link(f), false, When::Always);
+    }
+    /// a link that wraps another (`Sx::prevs`), installed only over one
+    pub fn link_over(&mut self, name: &'static str, f: LinkFn) {
+        self.add(name, Handler::Link(f), false, When::Over);
     }
     pub fn list(&mut self, name: &'static str, f: ListFn) {
-        self.regs.push(Reg { name, h: Handler::List(f), core: false });
+        self.add(name, Handler::List(f), false, When::Always);
+    }
+    pub fn value(&mut self, name: &'static str, f: ValueFn) {
+        self.add(name, Handler::Value(f), false, When::Always);
+    }
+    /// a value some earlier module may already have
+    pub fn value_absent(&mut self, name: &'static str, f: ValueFn) {
+        self.add(name, Handler::Value(f), false, When::Absent);
     }
     pub fn core_trigger(&mut self, name: &'static str, f: TrigFn) {
-        self.regs.push(Reg { name, h: Handler::Trigger(f), core: true });
+        self.add(name, Handler::Trigger(f), true, When::Always);
     }
     pub fn core_effect(&mut self, name: &'static str, f: EffFn) {
-        self.regs.push(Reg { name, h: Handler::Effect(f), core: true });
+        self.add(name, Handler::Effect(f), true, When::Always);
     }
     pub fn core_link(&mut self, name: &'static str, f: LinkFn) {
-        self.regs.push(Reg { name, h: Handler::Link(f), core: true });
+        self.add(name, Handler::Link(f), true, When::Always);
     }
     pub fn core_list(&mut self, name: &'static str, f: ListFn) {
-        self.regs.push(Reg { name, h: Handler::List(f), core: true });
+        self.add(name, Handler::List(f), true, When::Always);
     }
 }
 
-/// Every handler ported: the core's, then the areas' (none yet: their sessions add one line each).
+/// The areas whose Lua is gone, each under its name in `simscript/handlers/init.lua`'s list.
+pub const AREAS: &[(&str, fn(&mut Builder))] = &[];
+
+/// What script.core itself installs (the areas in [`AREAS`] install themselves).
 pub fn all() -> Handlers {
     let mut b = Builder::default();
     crate::script::builtin::register(&mut b);
