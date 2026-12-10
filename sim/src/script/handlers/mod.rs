@@ -11,6 +11,8 @@ use std::rc::Rc;
 
 use mlua::Table;
 
+pub mod fleet;
+
 use crate::script::core::{Sx, R};
 use crate::script::ctx::Ctx;
 use crate::script::scope::Scope;
@@ -134,7 +136,7 @@ impl Builder {
 }
 
 /// The areas whose Lua is gone, each under its name in `simscript/handlers/init.lua`'s list.
-pub const AREAS: &[(&str, fn(&mut Builder))] = &[];
+pub const AREAS: &[(&str, fn(&mut Builder))] = &[("fleet_actions", fleet::register_actions), ("fleet", fleet::register)];
 
 /// What script.core itself installs (the areas in [`AREAS`] install themselves).
 pub fn all() -> Handlers {
