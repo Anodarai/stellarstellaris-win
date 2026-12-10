@@ -6,6 +6,7 @@
 //! [`lw`] is the layer they share: reads of store blocks in Rust, of Lua-table blocks through
 //! mlua, and writes through `engine.world`'s own Lua writers.
 
+pub mod creation;
 pub mod event_save;
 pub mod lw;
 pub mod objects;
@@ -46,6 +47,8 @@ pub fn install(lua: &Lua, src: lw::WorldSrc) -> mlua::Result<()> {
     preload.set("engine.script.objects_leaders", lua.create_function(move |lua, _: MultiValue| objects_leaders::module(lua, &l))?)?;
     let l = lw.clone();
     preload.set("engine.script.objects_starbase", lua.create_function(move |lua, _: MultiValue| objects_starbase::module(lua, &l))?)?;
+    let l = lw.clone();
+    preload.set("engine.script.creation", lua.create_function(move |lua, _: MultiValue| creation::module(lua, &l))?)?;
     let l = lw.clone();
     preload.set("engine.script.event_save", lua.create_function(move |lua, _: MultiValue| event_save::module(lua, &l))?)?;
     Ok(())
