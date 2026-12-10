@@ -9,6 +9,7 @@
 pub mod event_save;
 pub mod lw;
 pub mod objects;
+pub mod objects_galaxy;
 pub mod runtime;
 pub mod scope_random;
 
@@ -28,6 +29,8 @@ pub fn install(lua: &Lua, src: lw::WorldSrc) -> mlua::Result<()> {
     preload.set("engine.script.runtime", lua.create_function(move |lua, _: MultiValue| runtime::module(lua, &l))?)?;
     let l = lw.clone();
     preload.set("engine.script.objects", lua.create_function(move |lua, _: MultiValue| objects::module(lua, &l))?)?;
+    let l = lw.clone();
+    preload.set("engine.script.objects_galaxy", lua.create_function(move |lua, _: MultiValue| objects_galaxy::module(lua, &l))?)?;
     let l = lw.clone();
     preload.set("engine.script.event_save", lua.create_function(move |lua, _: MultiValue| event_save::module(lua, &l))?)?;
     Ok(())
