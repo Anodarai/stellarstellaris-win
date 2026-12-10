@@ -481,6 +481,7 @@ dependencies = [
  "mlua",
  "pdxscript",
  "stellar-loc",
+ "stellar-luasort",
  "stellar-newgame",
  "stellar-script-source",
  "stellar-vfs",

@@ -2,7 +2,7 @@
 //! shares: the Lua tables it reads at call time, the scopes, the contexts, the lowered blocks, and
 //! the functions installed into `simscript.eval` (DESIGN.md section 2).
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -13,6 +13,7 @@ use crate::script::handlers::{Handler, Handlers};
 use crate::script::scope::{Scope, Scopes};
 use crate::script::tree::{self, Block, Keys, Lh, Pins, Stmt};
 use crate::script::value::Vt;
+use crate::world::World;
 
 pub type R<T> = mlua::Result<T>;
 
@@ -141,8 +142,14 @@ pub struct Sx {
     pub yes_stmt: Table,
     /// E's functions' names as Lua strings
     pub e_names: RefCell<HashMap<&'static str, LStr>>,
-    /// the Lua modules handlers call (`Sx::module`)
-    pub modules: RefCell<HashMap<&'static str, Table>>,
+    /// script.core is installed: the handlers' `eval_*` calls stay in Rust
+    pub core_on: Cell<bool>,
+    /// what a handler replaced in a registry, by (registry, keyword)
+    pub prevs: RefCell<HashMap<(&'static str, &'static str), Function>>,
+    /// [`Sx::world`]'s, made at its first use
+    world: OnceCell<Rc<World>>,
+    /// [`Sx::module`]'s
+    modules: RefCell<HashMap<&'static str, Table>>,
 }
 
 /// Lua strings read often.
@@ -287,8 +294,99 @@ impl Sx {
             pins: RefCell::new(Pins::new(lua)?),
             depth: Cell::new(0),
             e_names: RefCell::new(HashMap::new()),
+            core_on: Cell::new(false),
+            prevs: RefCell::new(HashMap::new()),
+            world: OnceCell::new(),
             modules: RefCell::new(HashMap::new()),
         })
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // for the handler areas
+
+    /// The world in the store (read it here; write through its writers).
+    pub fn world(&self) -> R<Rc<World>> {
+        if let Some(w) = self.world.get() {
+            return Ok(w.clone());
+        }
+        let lua = self.lua()?;
+        let w = Rc::new(World::new(crate::script::store_of(&lua)?, Some(lua.weak()))?);
+        let _ = self.world.set(w.clone());
+        Ok(w)
+    }
+
+    /// What an area's handler replaced in a registry ("TRIG", "EFF", "LINKS", "LISTS", "TVAL").
+    pub fn prev(&self, table: &'static str, name: &'static str) -> Option<Function> {
+        self.prevs.borrow().get(&(table, name)).cloned()
+    }
+
+    /// require(name), kept
+    pub fn module(&self, name: &'static str) -> R<Table> {
+        if let Some(t) = self.modules.borrow().get(name) {
+            return Ok(t.clone());
+        }
+        let require: Function = self.lua()?.globals().get("require")?;
+        let t: Table = require.call(name)?;
+        self.modules.borrow_mut().insert(name, t.clone());
+        Ok(t)
+    }
+
+    /// require(module)[name](args)
+    pub fn mcall<T: mlua::FromLuaMulti>(&self, module: &'static str, name: &str, args: impl mlua::IntoLuaMulti) -> R<T> {
+        let f: Function = self.module(module)?.get(name)?;
+        f.call(args)
+    }
+
+    fn skip_table(&self, skip: &[&str]) -> R<Value> {
+        if skip.is_empty() {
+            return Ok(Value::Nil);
+        }
+        let t = self.lua()?.create_table()?;
+        for k in skip {
+            t.raw_set(*k, true)?;
+        }
+        Ok(Value::Table(t))
+    }
+
+    /// eval.trigger(block, ctx, skip) as a handler calls it: the walker here when script.core is
+    /// installed, else whatever eval.trigger is
+    pub fn eval_trigger(&self, b: &Block, ctx: &Ctx, skip: &'static [&'static str]) -> R<bool> {
+        if self.core_on.get() {
+            return self.trigger(b, ctx, if skip.is_empty() { Skip::None } else { Skip::Static(skip) });
+        }
+        let f: Function = self.m.raw_get("trigger")?;
+        let r: Value = f.call((self.lh(&b.lua)?, self.twin(ctx)?, self.skip_table(skip)?))?;
+        Ok(truthy(&r))
+    }
+
+    /// eval.effect(block, ctx, skip), the same way
+    pub fn eval_effect(&self, b: &Block, ctx: &Ctx, skip: &'static [&'static str]) -> R<()> {
+        if self.core_on.get() {
+            return self.effect(b, ctx, if skip.is_empty() { Skip::None } else { Skip::Static(skip) });
+        }
+        let f: Function = self.m.raw_get("effect")?;
+        f.call((self.lh(&b.lua)?, self.twin(ctx)?, self.skip_table(skip)?))
+    }
+
+    /// eval.value(e.value, ctx, e), the same way
+    pub fn eval_value(&self, e: &Stmt, ctx: &Ctx) -> R<f64> {
+        if self.core_on.get() {
+            return self.value(&e.value, ctx, Some(&e.lua));
+        }
+        let f: Function = self.m.raw_get("value")?;
+        let t = self.lh(&e.lua)?;
+        let v: Value = t.raw_get("value")?;
+        num(&f.call::<Value>((v, self.twin(ctx)?, t))?)
+    }
+
+    /// eval.resolve(text, ctx, e), the same way
+    pub fn eval_resolve(&self, text: &str, ctx: &Ctx, e: &Stmt) -> R<(bool, Option<Scope>)> {
+        if self.core_on.get() {
+            return self.resolve(text, ctx, Some(&e.lua));
+        }
+        let f: Function = self.m.raw_get("resolve")?;
+        let (found, sc): (Value, Value) = f.call((text, self.twin(ctx)?, self.lh(&e.lua)?))?;
+        Ok((truthy(&found), self.scope_of(&sc)?))
     }
 
     // -----------------------------------------------------------------------------------------
@@ -602,21 +700,6 @@ impl Sx {
         }
     }
 
-    /// The world in the store (sim/src/world), the one the Lua reads and writes.
-    pub fn world(&self) -> R<Rc<crate::world::World>> {
-        crate::port::world_of(&self.lua()?)
-    }
-
-    /// require(name), for the Lua modules a handler still calls (kept: one table per module).
-    pub fn module(&self, name: &'static str) -> R<Table> {
-        if let Some(t) = self.modules.borrow().get(name) {
-            return Ok(t.clone());
-        }
-        let require: Function = self.lua()?.globals().get("require")?;
-        let t: Table = require.call(name)?;
-        self.modules.borrow_mut().insert(name, t.clone());
-        Ok(t)
-    }
 
     /// sync(): pending engine effects applied before a read
     pub fn sync(&self) -> R<()> {

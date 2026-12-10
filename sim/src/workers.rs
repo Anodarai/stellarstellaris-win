@@ -37,11 +37,13 @@ fn worker_main(
     index: usize,
     count: usize,
     header: HeaderPtr,
+    store: Arc<Store>,
     rx: Receiver<Msg>,
     done: Sender<(usize, Result<String, String>)>,
 ) {
     let setup = || -> mlua::Result<(mlua::Lua, mlua::Table)> {
         let lua = crate::runtime::new_lua()?;
+        lua.set_app_data(crate::script::StoreAt::Worker(store.clone()));
         let rust: mlua::Table = lua.globals().get("RUST")?;
         let h = header;
         rust.set("store", lua.create_function(move |_, ()| Ok(mlua::LightUserData(h.0 as *mut std::ffi::c_void)))?)?;
@@ -129,7 +131,10 @@ impl Pool {
             let handle = std::thread::Builder::new()
                 .name(format!("lua-worker-{i}"))
                 .stack_size(16 << 20)
-                .spawn(move || worker_main(i, n, header, rx, d))
+                .spawn({
+                    let store = store.clone();
+                    move || worker_main(i, n, header, store, rx, d)
+                })
                 .map_err(|e| e.to_string())?;
             workers.push(Worker { tx, handle: Some(handle) });
         }
