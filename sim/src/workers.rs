@@ -37,6 +37,7 @@ fn worker_main(
     index: usize,
     count: usize,
     header: HeaderPtr,
+    store: Arc<Store>,
     rx: Receiver<Msg>,
     done: Sender<(usize, Result<String, String>)>,
 ) {
@@ -47,6 +48,22 @@ fn worker_main(
         rust.set("store", lua.create_function(move |_, ()| Ok(mlua::LightUserData(h.0 as *mut std::ffi::c_void)))?)?;
         rust.set("worker_index", index)?;
         rust.set("worker_count", count)?;
+        // engine/script's modules, on a world of this worker's own (no indexes: it scans, as the
+        // Lua's S.serial = false)
+        let store = store.clone();
+        let world: std::cell::RefCell<Option<std::rc::Rc<crate::world::World>>> = Default::default();
+        crate::engine::script::install(
+            &lua,
+            std::rc::Rc::new(move |lua: &mlua::Lua| {
+                if let Some(w) = world.borrow().as_ref() {
+                    return Ok(Some(w.clone()));
+                }
+                let w = std::rc::Rc::new(crate::world::World::new(store.clone(), Some(lua.weak()))?);
+                w.serial.set(false);
+                *world.borrow_mut() = Some(w.clone());
+                Ok(Some(w))
+            }),
+        )?;
         let w: mlua::Table = lua.load("return require('engine.store.worker')").set_name("worker").eval()?;
         Ok((lua, w))
     };
@@ -126,10 +143,11 @@ impl Pool {
         for i in 0..n {
             let (tx, rx) = channel();
             let d = done_tx.clone();
+            let s = store.clone();
             let handle = std::thread::Builder::new()
                 .name(format!("lua-worker-{i}"))
                 .stack_size(16 << 20)
-                .spawn(move || worker_main(i, n, header, rx, d))
+                .spawn(move || worker_main(i, n, header, s, rx, d))
                 .map_err(|e| e.to_string())?;
             workers.push(Worker { tx, handle: Some(handle) });
         }

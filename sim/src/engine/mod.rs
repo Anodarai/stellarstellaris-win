@@ -4,6 +4,7 @@
 
 pub mod countdown;
 pub mod high_water_mark;
+pub mod script;
 pub mod scriptstate;
 pub mod yearly_cleanup;
 

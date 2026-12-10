@@ -134,6 +134,16 @@ impl Raw {
         })
     }
 
+    /// The address of block record b (a Lua `pdx_handle`'s pointer: `B + bid`).
+    pub fn block_addr(&self, b: u32) -> usize {
+        self.blocks as usize + b as usize * std::mem::size_of::<BlockRec>()
+    }
+
+    /// The number of block records the store has room for.
+    pub fn cap_blocks(&self) -> u32 {
+        self.cap_blocks
+    }
+
     pub fn store(&self) -> &Arc<Store> {
         &self.store
     }

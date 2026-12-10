@@ -21,6 +21,8 @@ pdxscript = { path = "../crates/pdxscript" }
 stellar-script-source = { path = "../crates/stellar-script-source" }
 # the galaxy generator's geometry (engine.newgame.triangle, engine.newgame.delaunay: sim/src/newgame.rs)
 stellar-newgame = { path = "../crates/stellar-newgame" }
+# LuaJIT's table.sort, so ties land where the Lua's would (engine.script: sim/src/engine/script)
+stellar-luasort = { path = "../crates/stellar-luasort" }
 
 # LuaJIT's sources with compiled code checking the hooks, so that a deadline stops it
 # (sim/vendor/README.md, sim/src/preempt.rs)

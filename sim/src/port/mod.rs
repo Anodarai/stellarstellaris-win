@@ -180,6 +180,14 @@ impl Env {
         Ok(w)
     }
 
+    /// The store world, or `None` before the store is made (the table world never makes one).
+    pub(crate) fn world_opt(&self, lua: &Lua) -> mlua::Result<Option<Rc<World>>> {
+        if self.world.borrow().is_none() && self.shared.borrow().store.is_none() {
+            return Ok(None);
+        }
+        self.world(lua).map(Some)
+    }
+
     fn run<R>(&self, lua: &Lua, may_pause: bool, f: impl FnOnce(&mut Cx) -> mlua::Result<R>) -> mlua::Result<R> {
         let world = self.world(lua)?;
         let mut cx = Cx { world: &world, lua, rng: &self.rng, date: self.date.get(), may_pause, ticks: 0, env: self };
@@ -259,6 +267,9 @@ pub fn install(lua: &Lua, shared: crate::store::Handle, rng: Rc<RefCell<NoiseRan
         ports.set(name, t)?;
     }
     rust.set("port", ports)?;
+    // engine/script's modules (package.preload), on the same world
+    let e = env.clone();
+    crate::engine::script::install(lua, Rc::new(move |lua: &Lua| e.world_opt(lua)))?;
     let e = env.clone();
     rust.set(
         "port_calls",
