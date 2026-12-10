@@ -573,6 +573,21 @@ field with a later save of the same game.
   and colonies. The render windows read through the helper too. 38,209 fields differ (from
   40,752); `pop_jobs` 1,760 to 444, with none left only on the game's side (from 52), and `colony`
   2,640 to 1,964.
+- **4.6's ethics attraction:**
+  - **Councilor term:** the value `count_councilors_with_ethic` was computed as 1 + 0.1 per
+    councilor, but 4.6's script value has `base = 0`. Its FROM_COUNCIL modifier
+    (`value != 0`) therefore held for every ethic and added 1. That gave every country's
+    `ethics_attraction` +1 once `check_variable_arithmetic` evaluated, and +1 at load for the
+    ethics a councilor holds. The base is now read from the script value.
+  - **Pop attraction:** 4.6 combines it as max(0, (pop + country) × (1 + pop_<ethic>_attraction_mult
+    + pop_government_ethic_attraction for an ethic the owner holds)), not 4.5's pop × country.
+    The new form reproduces every pop group of countries 16777218 and 16777225 at load exactly.
+  - **New trigger:** `has_faction_with_ethic` (a faction whose type's `guiding_ethic` is that ethic).
+  - **Result:** 37,717 fields differ (from 38,209). Country `ethics_attraction` went from 356
+    differing fields to 0, pop groups' from 98 to 22, and `ethos.pops` from 194 to 150.
+  - **Still open:** country 0's pop groups need `pop_government_ethic_attraction` 1.125 where we
+    have 1 (another missing modifier source, with the job output gap). Pop groups in ark colonies
+    have no owner, so no country term.
 - **Open in the budget at load** (`economy.check()` on the 2200.07 save, inside `run.exe` with
   `STELLAR_LUA`: 65.1% of 2,805 entries within 0.1%):
   - every job of country 0 is 4.2-6.2% low; the colony's `planet_jobs_produces_mult` is 0.3947, and

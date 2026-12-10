@@ -938,6 +938,20 @@ return function(eval, H)
         end
         return false
     end)
+    -- has_faction_with_ethic = <ethic> (4.6; the ethics' country_attraction): a pop faction of the
+    -- country whose type's guiding_ethic is that ethic [I: the guiding ethic, not the members']
+    TRIG["has_faction_with_ethic"] = function(e, ctx)
+        local want = e.value.text and unq(e.value.text)
+        if ctx.this.kind ~= "country" or not want then return false end
+        for _, fid in ipairs(world.all("pop_factions")) do
+            local f = obj("pop_factions", fid)
+            if f and tonumber(field(f, "country")) == ctx.this.id then
+                local b = def("common/pop_faction_types", unq(field(f, "type")))
+                if b and unq(dfield(b, "guiding_ethic")) == want then return true end
+            end
+        end
+        return false
+    end
     -- faction_approval (CFactionApprovalTrigger): the pop faction's `approval`
     numeric("faction_approval", { "pop_faction" }, function(sc)
         return tonumber(field(obj("pop_factions", sc.id), "approval"))

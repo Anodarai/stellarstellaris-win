@@ -383,7 +383,8 @@ local function err(what, e)
 end
 
 -- value:count_councilors_with_ethic|ETHIC|x| (common/script_values/01_script_values_paragon.txt):
--- 1 + @council_ethic_attraction (0.1) per ruler or councilor of the country with ethic_x; its
+-- the value's `base` (0 in 4.6) + @council_ethic_attraction (0.1) per ruler or councilor of the
+-- country with ethic_x; its
 -- complex_trigger_modifier (count_owned_leader, mode = add) is not a value operation of the script
 -- layer yet, so it is counted here
 local council_cache = {}
@@ -409,7 +410,11 @@ local function councilors_with_ethic(country, ethic)
     local per = I64(10000)
     local ok, r = pcall(eval.value, { text = "@council_ethic_attraction" }, eval.new_ctx(eval.S("country", country)))
     if ok and tonumber(r) and tonumber(r) ~= 0 then per = fx(tonumber(r)) end
-    v = ONE + I64(n) * per
+    -- the script value's own base (4.6: `base = 0`, the modifier adds the councilors' share; the
+    -- 1 this used to start from made every ethic's FROM_COUNCIL modifier hold and add 1)
+    local sv = defs.get("common/script_values", "count_councilors_with_ethic")
+    local base = sv and defs.field(sv.block, "base")
+    v = (base ~= nil and fixed_text(base) or ZERO) + I64(n) * per
     council_cache[k] = v
     return v
 end
@@ -521,23 +526,26 @@ local function cached_country(country)
     return c
 end
 
--- CEthic::CalcPopAttraction (0x459e90): max(0, the `pop_attraction` weight (This = the pop group,
--- From = its planet) * (1 + pop_<ethic>_attraction_mult) (CEthic::ApplyPopAttractionModifier 0x45b1d0,
--- not floored before the max))
-local function calc_pop_attraction(e, gid, planet, M)
-    if not e.pop_attraction then return ZERO end
-    local ctx = eval.new_ctx(eval.S("pop_group", gid), planet and eval.S("planet", planet) or nil, nil, e.file)
-    local v = weight(e.pop_attraction, ctx)
-    local m = M[e.mult]
-    if m ~= nil then
-        v = fmul(v, ONE + fx(m))
+-- the regular ethics the country holds at any tier (its `ethos`): { [regular name] = true }
+local function held_ethics(country)
+    local out = {}
+    local c = world.object("country", country)
+    local ethos = c and world.field(c, "ethos")
+    if ethos == nil then return out end
+    -- (`ethos = { ethics = { "ethic_xenophobe" "ethic_fanatic_spiritualist" } }`)
+    for _, name in ipairs(world.list(world.field(ethos, "ethics"))) do
+        if type(name) == "string" then
+            local n = name:gsub('"', "")
+            local e = db().by_name[n]
+            out[e and tostring(e.regular):gsub('"', "") or n] = true
+        end
     end
-    if v < 0 then v = ZERO end
-    return v
+    return out
 end
 
--- CPopGroup::FillEthicsAttraction (0x683ed0) with CalcAttractionFor (0x683ce0): per ethic the pop
--- attraction times the country's (its cache when `cached`, else computed); the total of those at
+-- CPopGroup::FillEthicsAttraction (0x683ed0) with CalcAttractionFor (0x683ce0): per ethic the
+-- attraction (the pop's `pop_attraction` weight, This = the pop group, From = its planet, plus the
+-- country's: its cache when `cached`, else computed; the multiplier below); the total of those at
 -- least POP_ETHOS_MIN_ATTRACTION, the others set to 0 (when no one reaches it: the total of all,
 -- none set to 0)
 function ethics.attraction(gid, cached)
@@ -549,6 +557,11 @@ function ethics.attraction(gid, cached)
     local M = modifiers("pop_group", gid)
     local list, total, all = {}, ZERO, ZERO
     local cc = cached and owner and cached_country(owner) or nil
+    -- 4.6: max(0, (pop + country) x (1 + pop_<ethic>_attraction_mult + pop_government_ethic_attraction,
+    -- the last only for an ethic the owner holds at any tier)) [V: the 4.6.0 humanorder4 save's
+    -- pop groups, every value; 4.5 multiplied the pop's by the country's]
+    local gov_ethics = owner and held_ethics(owner) or {}
+    local gov = fx(M.pop_government_ethic_attraction or 0)
     for i, e in ipairs(db()) do
         local c
         if cached then
@@ -557,8 +570,12 @@ function ethics.attraction(gid, cached)
             c = owner and calc_country_attraction(e, owner) or ZERO
         end
         local a = ZERO
-        if c ~= 0 then
-            a = fmul(calc_pop_attraction(e, gid, planet, M), c)
+        if e.pop_attraction and e.use_for_pops then
+            local ctx = eval.new_ctx(eval.S("pop_group", gid), planet and eval.S("planet", planet) or nil, nil, e.file)
+            local m = ONE + fx(M[e.mult] or 0)
+            if gov_ethics[e.regular] then m = m + gov end
+            a = fmul(weight(e.pop_attraction, ctx) + c, m)
+            if a < 0 then a = ZERO end
         end
         list[i] = a
         all = all + a
