@@ -79,6 +79,15 @@ fn ctx_arg(args: &MultiValue, i: usize) -> R<Ctx> {
     }
 }
 
+/// A link's or list's ctx: the Lua calls them without one (`LINKS.planet(cur)`,
+/// `LISTS.owned_pop_group(sc)`), so no ctx is an empty one.
+fn ctx_opt(sx: &Sx, args: &MultiValue, i: usize) -> R<Ctx> {
+    match arg(args, i) {
+        Value::Nil => Ok(Ctx::from_lua(sx.lua()?.create_table()?)),
+        _ => ctx_arg(args, i),
+    }
+}
+
 /// An entry: `f(sx, args)` with the counts flushed on the way out, its result as (true, ...) or
 /// (false, message).
 fn entry(lua: &Lua, sx: &Rc<Sx>, f: impl Fn(&Sx, &MultiValue) -> R<MultiValue> + 'static) -> R<Function> {
@@ -161,12 +170,12 @@ fn install(lua: &Lua, m: Table) -> R<()> {
             })?)?,
             Handler::Link(h) => one.call(entry(lua, &sx, move |sx, a| {
                 let sc = sx.scope_of(&arg(a, 0))?;
-                let r = h(sx, sc.as_ref(), &ctx_arg(a, 1)?)?;
+                let r = h(sx, sc.as_ref(), &ctx_opt(sx, a, 1)?)?;
                 Ok(MultiValue::from_vec(vec![sx.scope_value(&r)]))
             })?)?,
             Handler::List(h) => one.call(entry(lua, &sx, move |sx, a| {
                 let sc = sx.scope_of(&arg(a, 0))?;
-                let r = h(sx, sc.as_ref(), &ctx_arg(a, 1)?)?;
+                let r = h(sx, sc.as_ref(), &ctx_opt(sx, a, 1)?)?;
                 let lua = sx.lua()?;
                 let t = lua.create_table_with_capacity(r.len(), 0)?;
                 for (k, s) in r.iter().enumerate() {
