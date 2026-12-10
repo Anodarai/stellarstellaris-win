@@ -12,6 +12,7 @@ return function(eval, H)
     local defs = require("engine.defs")
     local objects = require("engine.script.objects")
     local colony = objects.colony or require("engine.script.objects_colony")
+    local zones46 = require("engine.zones")
     local stats = { written = 0 }
     H.effect_stats = stats
     -- an engine effect queued (as handlers/objects.lua's push: counted, E.push)
@@ -59,7 +60,7 @@ return function(eval, H)
         local zone_of = {}
         for _, did in ipairs(ids(world.field(c, "districts"))) do
             local d = world.object("districts", did)
-            for _, z in ipairs(ids(d and world.field(d, "zones"))) do
+            for _, z in ipairs(world.district_zones(d)) do
                 local zb = world.object("zones", z)
                 for _, b in ipairs(ids(zb and world.field(zb, "buildings"))) do zone_of[b] = zb end
             end
@@ -278,11 +279,12 @@ return function(eval, H)
         local dl = world.field(c, "districts")
         for _, did in ipairs(ids(dl)) do
             local d = world.object("districts", did)
-            for _, z in ipairs(ids(d and world.field(d, "zones"))) do
+            for _, z in ipairs(world.district_zones(d)) do
                 local zb = world.object("zones", z)
                 for _, b in ipairs(ids(zb and world.field(zb, "buildings"))) do world.remove("buildings", b) end
                 world.remove("zones", z)
             end
+            if d and zones46.uses_slots(d) then zones46.remove_slots(d) end
             world.remove("districts", did)
         end
         if type(dl) == "table" then world.replace(dl, {}) end
@@ -338,6 +340,21 @@ return function(eval, H)
         local any = false
         for _, did in ipairs(targets) do
             local d = world.object("districts", did)
+            if d and zones46.uses_slots(d) then
+                -- (4.6: the slot objects, engine/zones.lua)
+                for i, zid in ipairs(world.district_zones(d)) do
+                    local zb = world.object("zones", zid)
+                    local hit = zb and (not ztype or unq(world.field(zb, "type")) == ztype)
+                        and (all or slot == nil or slot == i - 1)
+                    if hit then
+                        for _, b in ipairs(ids(world.field(zb, "buildings"))) do world.remove("buildings", b) end
+                        world.remove("zones", zid)
+                        zones46.set(d, i - 1, nil)
+                        any = true
+                        if not all then break end
+                    end
+                end
+            end
             local zl = d and world.field(d, "zones")
             for i, x in ipairs(type(zl) == "table" and zl or {}) do
                 local zid = x.text and ref(x.text)
@@ -838,11 +855,12 @@ return function(eval, H)
         for _, g in ipairs(ids(world.field(c, "pop_groups"))) do world.remove("pop_groups", g) end
         for _, did in ipairs(ids(world.field(c, "districts"))) do
             local d = world.object("districts", did)
-            for _, z in ipairs(ids(d and world.field(d, "zones"))) do
+            for _, z in ipairs(world.district_zones(d)) do
                 local zb = world.object("zones", z)
                 for _, b in ipairs(ids(zb and world.field(zb, "buildings"))) do world.remove("buildings", b) end
                 world.remove("zones", z)
             end
+            if d and zones46.uses_slots(d) then zones46.remove_slots(d) end
             world.remove("districts", did)
         end
         for _, a in ipairs(ids(world.field(c, "army"))) do world.remove("army", a) end

@@ -753,7 +753,7 @@ end
 function R.colony_zone_buildings(col)
     local out = {}
     for _, d in ipairs(world.list(R.colony_field(col, "districts"))) do
-        for _, z in ipairs(world.list(world.field(obj("districts", tonumber(d)), "zones"))) do
+        for _, z in ipairs(world.district_zones(obj("districts", tonumber(d)))) do
             local zo = obj("zones", ref(z))
             for _, b in ipairs(world.list(zo and world.field(zo, "buildings"))) do
                 local bid = ref(b)

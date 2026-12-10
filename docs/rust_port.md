@@ -561,6 +561,25 @@ field with a later save of the same game.
   updated it before. Now 40,752 fields differ (from 41,571), and the block's shape matches the
   game's, but its values follow our month budget, which runs low: country 0's alloys income is 5,
   the game's 12.42.
+- **4.6's zone slots:** 4.5 kept a district's zones in the district (`zones = { ... }`), and 4.6
+  keeps `zone_slots = { <id> ... }`. Each id is a top-level `zone_slots` object
+  `{ zone_slot = "<name>" zone = <id> }`, with no `zone` while the slot is empty. Every reader looked
+  for `zones`, so on a 4.6 save no zone counted. The zones' job adds were missing from the
+  colony modifiers, and on the first day the jobs pass removed the jobs they give. Country 0's
+  capital lost its foundry, physicist, biologist and engineer jobs and part of its artisans and
+  bureaucrats, so its alloys income fell from 12.4 to 5.
+  `world.district_zones(d)` (both worlds) reads either layout. `engine/zones.lua` writes 4.6's:
+  zone construction, `add_zone`, `remove_zone`, new and replaced districts, and removed districts
+  and colonies. The render windows read through the helper too. 38,209 fields differ (from
+  40,752); `pop_jobs` 1,760 to 444, with none left only on the game's side (from 52), and `colony`
+  2,640 to 1,964.
+- **Open in the budget at load** (`economy.check()` on the 2200.07 save, inside `run.exe` with
+  `STELLAR_LUA`: 65.1% of 2,805 entries within 0.1%):
+  - every job of country 0 is 4.2-6.2% low; the colony's `planet_jobs_produces_mult` is 0.3947, and
+    about +0.087 is missing from a source not found without a modifier capture;
+  - the fallen empires' automated drone jobs produce 1.5-1.6x the game's;
+  - ship upkeep is 1.28x the game's for country 33 and 0.76x for the marauders;
+  - the 4.6 ark colonies produce nothing (`task_034c25dd`).
 - **What is left there:** 1,980 of `highest_intel_level`'s 4,020 are the two dormant marauders'
   alternating cache (complete sensor), out of phase because the port runs the game's load pass and
   these autosaves come from one unbroken game (the headless runs the port was checked against

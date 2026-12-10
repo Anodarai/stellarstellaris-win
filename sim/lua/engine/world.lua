@@ -757,6 +757,24 @@ function world.colony_system(cid)
     return o and tonumber(world.path(o, "coordinate", "origin"))
 end
 
+-- world.district_zones(d) -> the zone ids of district object d, one per zone slot in slot order
+-- (4294967295 for an empty slot). 4.5 keeps them in the district (`zones = { ... }`); 4.6 keeps
+-- `zone_slots = { <id> ... }`, each a top-level `zone_slots` object { zone_slot = <name> zone = <id> }
+function world.district_zones(d)
+    local out = {}
+    if type(d) ~= "table" then return out end
+    local zl = world.field(d, "zones")
+    if type(zl) == "table" then
+        for i, z in ipairs(world.list(zl)) do out[i] = tonumber(z) or 4294967295 end
+        return out
+    end
+    for i, s in ipairs(world.list(world.field(d, "zone_slots"))) do
+        local so = world.object("zone_slots", tonumber(s))
+        out[i] = tonumber(so and world.field(so, "zone")) or 4294967295
+    end
+    return out
+end
+
 -- the relations the script layer walks, from the objects' own fields
 function world.index()
     world.planets_of, world.pop_groups_of, world.leaders_of = {}, {}, {}

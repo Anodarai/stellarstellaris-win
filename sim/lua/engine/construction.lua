@@ -579,6 +579,21 @@ local function finish(item, kind, b, date)
     elseif kind == "zone" then
         local d = world.object("districts", tonumber(world.field(b, "district")))
         local slot = tonumber(world.field(b, "zone_slot"))
+        local zl = require("engine.zones")
+        if d and slot and zl.uses_slots(d) then
+            -- (4.6: the zone goes into the slot's object, engine/zones.lua)
+            if world.district_zones(d)[slot + 1] == nil then
+                return false
+            end
+            local id = next_id("zones")
+            local z = {}
+            world.append(z, "type", world.field(b, "zone"), true)
+            world.append(z, "buildings", {})
+            world.create("zones", id, z)
+            zl.set(d, slot, id)
+            planet_done("on_zone_complete", planet)
+            return true
+        end
         local zones = d and world.field(d, "zones")
         local values = {}
         for _, e in ipairs(type(zones) == "table" and zones or {}) do

@@ -190,7 +190,7 @@ kind("districts", function(economy)
                     economy.unit(col.owner, t, level, M, economy.ctx("planet", col.planet, d.file), "district " .. type .. " #" .. did)
                 end
             end
-            for _, zid in ipairs(ids(world.field(dd, "zones"))) do
+            for _, zid in ipairs(world.district_zones(dd)) do
                 if zid ~= NONE_ID then
                     local z = world.object("zones", zid)
                     local ztype = z and world.field(z, "type")

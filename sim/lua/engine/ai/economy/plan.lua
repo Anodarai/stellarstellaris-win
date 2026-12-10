@@ -54,7 +54,7 @@ function plan.can_build(country, b)
         return slots.can_add_district(slots.colony({ colony = b.colony, planet = b.planet, owner = country }), b.type)
     elseif b.kind == "zone" then
         local d = world.object("districts", b.district)
-        local z = d and world.list(world.field(d, "zones"))[b.zone_slot + 1]
+        local z = d and world.district_zones(d)[b.zone_slot + 1]
         return z ~= nil and tonumber(z) == 4294967295
     elseif b.kind == "planet_building" then
         return world.object("zones", b.zone) ~= nil

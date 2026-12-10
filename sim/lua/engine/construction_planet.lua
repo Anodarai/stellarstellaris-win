@@ -154,16 +154,23 @@ function cp.finish(kind, b, date)
             return false, "replace_district: no " .. tostring(old)
         end
         local zl = world.field(d, "zones")
-        for _, z in ipairs(world.list(zl)) do
-            local zb = tonumber(z) and world.object("zones", tonumber(z))
+        local zones = require("engine.zones")
+        local slots = zones.uses_slots(d)
+        for _, z in ipairs(world.district_zones(d)) do
+            local zb = world.object("zones", z)
             if zb then
                 for _, x in ipairs(world.list(world.field(zb, "buildings"))) do
                     world.remove("buildings", tonumber(x))
                 end
-                world.remove("zones", tonumber(z))
+                world.remove("zones", z)
             end
         end
-        if type(zl) == "table" then
+        if slots then
+            -- (4.6: the old type's slot objects go, the new type's are made empty)
+            zones.remove_slots(d)
+            local nd = defs.get("common/districts", new)
+            zones.make_slots(d, require("engine.script.objects_colony").names(nd and nd.block, "zone_slots"))
+        elseif type(zl) == "table" then
             world.replace(zl, {})
         end
         world.set(d, "type", '"' .. new .. '"')

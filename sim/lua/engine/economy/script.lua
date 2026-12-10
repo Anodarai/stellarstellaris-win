@@ -264,8 +264,7 @@ trig.num_zones = function(e, ctx)
     local c = planet_colony(ctx.this.id)
     local n = 0
     for _, did in ipairs(world.list(world.field(c, "districts"))) do
-        for _, z in ipairs(world.list(world.field(world.object("districts", tonumber(did)), "zones"))) do
-            local zid = tonumber(z)
+        for _, zid in ipairs(world.district_zones(world.object("districts", tonumber(did)))) do
             if zid ~= NO_ID and (ztype == nil or world.field(world.object("zones", zid), "type") == ztype) then
                 n = n + 1
             end

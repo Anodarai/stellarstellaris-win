@@ -69,9 +69,9 @@ function slots.colony(c)
             local t = world.field(d, "type")
             local level = tonumber(world.field(d, "level")) or 0
             local zones = {}
-            for _, z in ipairs(world.list(world.field(d, "zones"))) do
+            for _, z in ipairs(world.district_zones(d)) do
                 slice.tick("ai/economy/slots.lua:69")
-                zones[#zones + 1] = tonumber(z)
+                zones[#zones + 1] = z
             end
             local entry = { id = tonumber(did), type = t, level = level, zones = zones }
             info.districts[t] = entry

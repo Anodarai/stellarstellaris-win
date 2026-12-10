@@ -407,7 +407,7 @@ return function(eval, H)
         local n = 0
         for _, did in ipairs(c and ids(world.field(c, "districts")) or {}) do
             local d = world.object("districts", did)
-            for _, z in ipairs(ids(d and world.field(d, "zones"))) do
+            for _, z in ipairs(world.district_zones(d)) do
                 local zb = world.object("zones", z)
                 if zb then n = n + zone_max(zb, d) - #ids(world.field(zb, "buildings")) end
             end

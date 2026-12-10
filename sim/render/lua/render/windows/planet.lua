@@ -2907,7 +2907,7 @@ local function districts_of(game_dir, world, p, id, colony_block, d)
             e.ids[#e.ids + 1] = tonumber(did)
             -- the district's zones by slot (4294967295: none)
             if #e.ids == 1 then
-                for k, zid in ipairs(world.list(world.field(db, "zones"))) do
+                for k, zid in ipairs(world.district_zones(db)) do
                     local z = tonumber(zid) and tonumber(zid) < 4294967295 and world.object("zones", tonumber(zid))
                     if z then
                         local ze = { id = tonumber(zid), slot = k - 1, type = unquote(world.field(z, "type")), buildings = {} }
@@ -4200,7 +4200,7 @@ function more.destroy_building(world, x, a1)
     end
     for _, did in ipairs(world.list(world.field(x.c, "districts"))) do
         local d = world.object("districts", tonumber(did))
-        for _, z in ipairs(d and world.list(world.field(d, "zones")) or {}) do
+        for _, z in ipairs(world.district_zones(d)) do
             local zb = tonumber(z) and world.object("zones", tonumber(z))
             local bl2 = zb and world.field(zb, "buildings")
             for _, b in ipairs(bl2 and world.list(bl2) or {}) do
@@ -4961,7 +4961,7 @@ function planet.command(game_dir, planet_id, verb, a1, a2, a3)
         b.kind, b.district, b.zone_slot, b.type = "zone", tonumber(a1), tonumber(a2), a3
         -- an occupied slot: the zone replaces it (zone_to_replace; construction_planet finishes it)
         local d = world.object("districts", b.district)
-        local old = d and tonumber(world.list(world.field(d, "zones"))[(b.zone_slot or 0) + 1])
+        local old = d and world.district_zones(d)[(b.zone_slot or 0) + 1]
         if old and old < 4294967295 and world.object("zones", old) then
             local B = require("engine.ai.economy.buildables")
             local fields = B.fields(b)

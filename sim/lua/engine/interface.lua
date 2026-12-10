@@ -846,8 +846,7 @@ E.num_zones = function(kind, id, ztype)
     local function count(c)
         local n = 0
         for _, d in ipairs(world.list(world.field(c, "districts"))) do
-            for _, z in ipairs(world.list(world.field(obj("districts", tonumber(d)), "zones"))) do
-                local zid = tonumber(z)
+            for _, zid in ipairs(world.district_zones(obj("districts", tonumber(d)))) do
                 if zid and zid ~= 4294967295 and (ztype == nil or world.field(obj("zones", zid), "type") == ztype) then
                     n = n + 1
                 end

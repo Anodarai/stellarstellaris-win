@@ -1466,7 +1466,8 @@ function S:planet(id)
                 local level = w.field(o, "level")
                 level = type(level) == "number" and level or 1
                 planet_mods(dsum, "common/districts", ty, level, level)
-                for _, zid in ipairs(list_of(w, o, "zones")) do
+                -- (4.6: through the district's zone_slots; world.district_zones)
+                for _, zid in ipairs(w.district_zones and w.district_zones(o) or list_of(w, o, "zones")) do
                     local z = w.object("zones", tonumber(zid))
                     local zt = z and unq(w.field(z, "type"))
                     if zt then

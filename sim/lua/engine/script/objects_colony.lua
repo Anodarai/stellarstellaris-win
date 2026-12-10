@@ -16,6 +16,7 @@ local world = require("engine.world")
 local defs = require("engine.defs")
 local systems = require("engine.systems")
 local objects = require("engine.script.objects")
+local zones46 = require("engine.zones")
 
 local applied, skipped, unq, NO_ID = objects.applied, objects.skipped, objects.unq, objects.NO_ID
 
@@ -128,6 +129,24 @@ end
 -- for a slot that has one (slot_city_government: zone_default), else 4294967295; the district at
 -- the end of the colony's list [V]
 local function create_district(c, dtype, db)
+    if zones46.new_districts_use_slots() then
+        -- (4.6: one zone_slots object per slot, engine/zones.lua; the same start zones)
+        local nd = {}
+        world.append(nd, "zone_slots", {})
+        world.append(nd, "type", dtype, true)
+        world.append(nd, "level", 1)
+        local did = objects.create("districts", nd)
+        local d = world.object("districts", did)
+        local slots, zones = names(db, "zone_slots"), {}
+        for i, slot in ipairs(slots) do
+            local sb = def("common/zone_slots", slot)
+            local start = sb and defs.field(sb, "start")
+            zones[i] = start and new_zone(unq(start)) or NO_ID
+        end
+        zones46.make_slots(d, slots, zones)
+        world.append_value(objects.list_of(c, "districts"), did)
+        return did, d
+    end
     local nd = {}
     world.append(nd, "zones", {})
     world.append(nd, "type", dtype, true)
@@ -251,9 +270,8 @@ function systems.effects.remove_district(t)
             level = level - 1
             world.set(d, "level", level)
         else
-            for _, z in ipairs(world.list(world.field(d, "zones"))) do
-                local zid = objects.ref(z)
-                local zb = zid and world.object("zones", zid)
+            for _, zid in ipairs(world.district_zones(d)) do
+                local zb = world.object("zones", zid)
                 if zb then
                     for _, b in ipairs(world.list(world.field(zb, "buildings"))) do
                         world.remove("buildings", tonumber(b))
@@ -261,6 +279,7 @@ function systems.effects.remove_district(t)
                     world.remove("zones", zid)
                 end
             end
+            if zones46.uses_slots(d) then zones46.remove_slots(d) end
             world.remove_value(world.field(c, "districts"), did)
             world.remove("districts", did)
         end
@@ -297,10 +316,9 @@ colony.slot_allows = slot_allows
 local function free_slot_for(d, ztype, pid)
     local db = def("common/districts", unq(world.field(d, "type")))
     local slots = names(db, "zone_slots")
-    local cells = zone_cells(d)
+    local zones = world.district_zones(d)
     for i, slot in ipairs(slots) do
-        local e = cells[i]
-        if not (e and objects.ref(e.text)) and slot_allows(def("common/zone_slots", slot), ztype, pid) then
+        if not objects.ref(zones[i]) and slot_allows(def("common/zone_slots", slot), ztype, pid) then
             return i - 1
         end
     end
@@ -315,6 +333,23 @@ function colony.add_zone(d, ztype, slot, replace)
     local db = def("common/districts", unq(world.field(d, "type")))
     local nslots = #names(db, "zone_slots")
     if slot < 0 or slot >= nslots then return nil end
+    if zones46.uses_slots(d) then
+        -- (4.6: the slot's object holds the zone, engine/zones.lua)
+        local old = objects.ref(world.district_zones(d)[slot + 1])
+        if old and not replace then return nil end
+        local zid = new_zone(ztype)
+        if old then
+            local ob = world.object("zones", old)
+            local moved = world.list(ob and world.field(ob, "buildings"))
+            if #moved > 0 then
+                local bl = world.child(world.object("zones", zid), "buildings")
+                for _, b in ipairs(moved) do world.append_value(bl, b) end
+            end
+            world.remove("zones", old)
+        end
+        if not zones46.set(d, slot, zid) then return nil end
+        return zid
+    end
     local cells, zl = zone_cells(d)
     while #cells <= slot do
         world.append_value(zl, NO_ID)
@@ -442,8 +477,8 @@ end
 -- the zones of a district in slot order: { index, zone id, zone block }
 local function district_zones(d)
     local out = {}
-    for i, e in ipairs(zone_cells(d)) do
-        local zid = objects.ref(e.text)
+    for i, z in ipairs(world.district_zones(d)) do
+        local zid = objects.ref(z)
         local zb = zid and world.object("zones", zid)
         if zb then out[#out + 1] = { i - 1, zid, zb } end
     end
@@ -564,10 +599,9 @@ function colony.add_building(cid, bkey, ztype, dtype)
         end
         for _, x in ipairs(candidates) do
             local db = def("common/districts", unq(world.field(x, "type")))
-            local cells = zone_cells(x)
+            local zl = world.district_zones(x)
             for i, slot in ipairs(names(db, "zone_slots")) do
-                local e = cells[i]
-                if not (e and objects.ref(e.text)) then
+                if not objects.ref(zl[i]) then
                     local sb = def("common/zone_slots", slot)
                     for _, zz in ipairs(objects.ordered("common/zones")) do
                         local zname, zd = zz[1], zz[2]
@@ -606,8 +640,7 @@ function colony.add_building(cid, bkey, ztype, dtype)
                     end
                     if zname then
                         local _, nd = create_district(c, dname, ddef)
-                        local cells = zone_cells(nd)
-                        local zid = objects.ref(cells[i] and cells[i].text) or colony.add_zone(nd, zname, i - 1, false)
+                        local zid = objects.ref(world.district_zones(nd)[i]) or colony.add_zone(nd, zname, i - 1, false)
                         zone = zid and world.object("zones", zid)
                         break
                     end

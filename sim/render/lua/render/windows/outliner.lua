@@ -396,7 +396,7 @@ function M.extract(game_dir, ctx)
             local free = false
             for _, did in ipairs(world.list(world.field(c, "districts"))) do
                 local d = world.object("districts", tonumber(did))
-                for _, zid in ipairs(d and world.list(world.field(d, "zones")) or {}) do
+                for _, zid in ipairs(world.district_zones(d)) do
                     local z = world.object("zones", tonumber(zid))
                     if z then
                         local slots = gd.zone_slots[unquote(world.field(z, "type"))] or gd.defines.DEFAULT_MAX_PLANET_BUILDINGS_PER_ZONE or 3
@@ -459,7 +459,7 @@ function M.extract(game_dir, ctx)
             local upgrade = false
             for _, did in ipairs(world.list(world.field(c, "districts"))) do
                 local dd = world.object("districts", tonumber(did))
-                for _, zid in ipairs(dd and world.list(world.field(dd, "zones")) or {}) do
+                for _, zid in ipairs(world.district_zones(dd)) do
                     local z = world.object("zones", tonumber(zid))
                     for _, bid in ipairs(z and world.list(world.field(z, "buildings")) or {}) do
                         local b = world.object("buildings", tonumber(bid))
