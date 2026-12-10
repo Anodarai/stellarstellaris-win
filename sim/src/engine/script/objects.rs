@@ -218,6 +218,36 @@ impl Ob {
         f.call(t)
     }
 
+    /// `objects.set_meta(key, value)`: a top-level value of the save, in the tree (written back)
+    /// and in world.meta
+    pub fn set_meta(&self, c: &C, key: &str, value: Value) -> R<()> {
+        let tostring: Function = c.lua.globals().get("tostring")?;
+        let text: Value = tostring.call(value)?;
+        let meta: Table = c.w.get("meta")?;
+        meta.set(key, text.clone())?;
+        let tree: Value = c.w.get("tree")?;
+        if truthy(&tree) {
+            c.wcall("set", (tree, key, text))?;
+        }
+        Ok(())
+    }
+
+    /// `objects.<domain>.<name>` when that domain module is loaded and has it
+    pub fn domain_fn(&self, domain: &str, name: &str) -> R<Option<Function>> {
+        match self.m.get::<Value>(domain)? {
+            Value::Table(d) => match d.get::<Value>(name)? {
+                Value::Function(f) => Ok(Some(f)),
+                _ => Ok(None),
+            },
+            _ => Ok(None),
+        }
+    }
+
+    /// `objects.<domain>` is loaded
+    pub fn has_domain(&self, domain: &str) -> R<bool> {
+        Ok(truthy(&self.m.get::<Value>(domain)?))
+    }
+
     /// Registers an applier: `systems.effects[name] = f`
     pub fn register(self: &Rc<Self>, lua: &Lua, name: &'static str, f: impl Fn(&Ob, &C, Table) -> R<Value> + 'static) -> R<()> {
         let ob = self.clone();
@@ -278,6 +308,54 @@ pub fn need_num(v: &V, what: &str) -> R<f64> {
         V::Str(s) => crate::world::lua_tonumber(s.as_bytes()).ok_or_else(|| mlua::Error::RuntimeError(format!("attempt to perform arithmetic on field '{what}' (a string value)"))),
         other => err(format!("attempt to perform arithmetic on field '{what}' (a {} value)", super::lw::vtype(other))),
     }
+}
+
+/// `package.loaded["simscript.eval"]`
+pub fn eval_of(c: &C) -> R<Option<Table>> {
+    c.loaded("simscript.eval")
+}
+
+/// `eval.S(kind, id)`
+pub fn scope(eval: &Table, kind: &str, id: f64) -> R<Value> {
+    eval.get::<Function>("S")?.call((kind, id))
+}
+
+/// `names(block, key)`: the texts of a definition's list `key = { a b c }`, unquoted
+pub fn names(c: &C, block: &V, key: &str) -> R<Vec<Rc<str>>> {
+    let l = if block.truthy() { c.dfield(block, key)? } else { V::Nil };
+    let mut out = Vec::new();
+    if l.is_block() {
+        for e in c.entries(&l)? {
+            if e.key.is_none() {
+                if let Some(t) = &e.text {
+                    out.push(Rc::from(super::lw::unq(t)));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A Lua list of quoted tokens (`{ { text = x, quoted = true } ... }`)
+pub fn quoted_list(c: &C, items: &[Rc<str>]) -> R<V> {
+    let t = c.lua.create_table_with_capacity(items.len(), 0)?;
+    for (i, s) in items.iter().enumerate() {
+        let x = c.lua.create_table_with_capacity(0, 2)?;
+        x.raw_set("text", &**s)?;
+        x.raw_set("quoted", true)?;
+        t.raw_set(i + 1, x)?;
+    }
+    Ok(V::T(t))
+}
+
+/// `r % n + 1` as a 0-based index (`r` a draw: a whole number)
+pub fn pick(r: f64, n: usize) -> usize {
+    super::scope_random::lua_mod(r, n as f64) as usize
+}
+
+/// `x == v` of a list text (`tonumber(x) == v`)
+pub fn text_is(x: &str, v: f64) -> bool {
+    crate::world::lua_tonumber(x.as_bytes()) == Some(v)
 }
 
 /// `objects.ref(v)`: a reference as the save writes it: an id, or nil for none
@@ -375,16 +453,9 @@ pub fn module(lua: &Lua, lw: &Rc<Lw>) -> R<Table> {
         Ok(one(c.lv(&id)?))
     });
     f!("set_meta", |o, c, a| {
-        let _ = &o;
         let tostring: Function = c.lua.globals().get("tostring")?;
-        let key = arg(&a, 0);
-        let text: Value = tostring.call(arg(&a, 1))?;
-        let meta: Table = c.w.get("meta")?;
-        meta.set(key.clone(), text.clone())?;
-        let tree: Value = c.w.get("tree")?;
-        if truthy(&tree) {
-            c.wcall("set", (tree, key, text))?;
-        }
+        let key: String = tostring.call(arg(&a, 0))?;
+        o.set_meta(&c, &key, arg(&a, 1))?;
         Ok(MultiValue::new())
     });
     f!("ref", |o, c, a| {
