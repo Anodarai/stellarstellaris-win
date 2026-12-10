@@ -174,6 +174,7 @@ function H.len(b) return #b end
 function H.handle(bid) return require("engine.store.world").handle(bid) end
 function H.remove_entry(W, b, i) return W.remove_entry(b, b[i]) end
 function H.set_entry(W, b, i, v) return W.set_entry(b, b[i], v) end
+function H.push_raw(t, v) t[#t + 1] = v end
 return H
 "#;
 
@@ -768,6 +769,12 @@ impl C {
         let f = self.helper("set_entry")?;
         let r: Value = f.call((self.w.clone(), self.lv(o)?, pos, self.lv(v)?))?;
         Ok(self.v(r))
+    }
+
+    /// `t[#t + 1] = v` with Lua's semantics (a raw append to a Lua table, or what a handle does)
+    pub fn push_raw(&self, t: &V, v: Value) -> R<()> {
+        let f = self.helper("push_raw")?;
+        f.call((self.lv(t)?, v))
     }
 
     /// `world.set_text(obj, pos, text)`
