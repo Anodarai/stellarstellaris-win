@@ -586,15 +586,31 @@ field with a later save of the same game.
   - **Result:** 37,717 fields differ (from 38,209). Country `ethics_attraction` went from 356
     differing fields to 0, pop groups' from 98 to 22, and `ethos.pops` from 194 to 150.
   - **Still open:** country 0's pop groups need `pop_government_ethic_attraction` 1.125 where we
-    have 1 (another missing modifier source, with the job output gap). Pop groups in ark colonies
-    have no owner, so no country term.
+    have 1 (another missing modifier source, with the job output gap).
+- **4.6's ark colonies** (colonies carried by a ship, `carrier = { type=ship reference=N }`; here
+  colonies 1, 4, 5, 8, 13 and 101-106 of countries 1, 16777220, 16777221, 16777224):
+  - **Owner:** `world.colony_carrier(cid)` gives "planet"|"ship" and the id, and
+    `world.colony_owner(cid)` gives the planet's owner or the carrier ship's fleet's
+    (`world.fleet_owner`; fleets have no owner field). Both worlds have them.
+  - **Users:** the economy's colony list takes ship-carried colonies (scope "colony" in place of
+    "planet", `units.colony_ctx`); the economy script's `owner` and `colony` links, the pop group
+    owner (species rights, so the living standard's consumer goods upkeep), the modifier graph's
+    `owner` ref, `S:colony` and `S:pop_group`, and simscript's `country_of` all fall back to it.
+    Before this, `owner` was nil, so jobs took their non-owner branches, e.g. a catalytic empire's
+    metallurgists paid minerals 6 in place of food 9.
+  - **Result:** at load the ark countries match 125 of 229 budget entries (from 63); all
+    countries 68.0% (from 65.1%). 180 days: 37,670 fields differ (from 37,717).
+  - **Still open:** the arks' job output has the same ~+0.09 missing from
+    `planet_jobs_produces_mult` as country 0 (0.30 where the save implies 0.396). Stability and
+    amenities of an ark colony come from the save's fields (the graph's colony node is keyed by
+    planet).
 - **Open in the budget at load** (`economy.check()` on the 2200.07 save, inside `run.exe` with
-  `STELLAR_LUA`: 65.1% of 2,805 entries within 0.1%):
-  - every job of country 0 is 4.2-6.2% low; the colony's `planet_jobs_produces_mult` is 0.3947, and
+  `STELLAR_LUA`: 68.0% of 2,806 entries within 0.1%):
+  - every job of country 0 and of the ark colonies is 4.2-7% low; the colony's `planet_jobs_produces_mult` is 0.3947, and
     about +0.087 is missing from a source not found without a modifier capture;
   - the fallen empires' automated drone jobs produce 1.5-1.6x the game's;
   - ship upkeep is 1.28x the game's for country 33 and 0.76x for the marauders;
-  - the 4.6 ark colonies produce nothing (`task_034c25dd`).
+  - `planet_resource_deficit` (trade) is 4x the game's for the ark countries.
 - **What is left there:** 1,980 of `highest_intel_level`'s 4,020 are the two dormant marauders'
   alternating cache (complete sensor), out of phase because the port runs the game's load pass and
   these autosaves come from one unbroken game (the headless runs the port was checked against

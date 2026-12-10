@@ -584,6 +584,38 @@ function W.colony_system(cid)
     return o and tonumber(W.path(o, "coordinate", "origin"))
 end
 
+-- W.colony_carrier(cid) -> "planet"|"ship", id: the colony's carrier (`carrier = { type reference }`;
+-- the planet by its `colony` field when the colony has no carrier block), or nil
+function W.colony_carrier(cid)
+    local col = cid and W.object("colony", cid)
+    if not col then return nil end
+    local carrier = W.field(col, "carrier")
+    if W.is_block(carrier) then
+        local t, r = W.field(carrier, "type"), tonumber(W.field(carrier, "reference"))
+        if (t == "planet" or t == "ship") and r and W.object(t, r) then return t, r end
+        return nil
+    end
+    local pid = W.colony_planet and W.colony_planet[cid]
+    if pid then return "planet", pid end
+    return nil
+end
+
+-- W.colony_owner(cid) -> the country owning the colony: its planet's `owner`, or for a colony carried
+-- by a ship (4.6's arks) the owner of the ship's fleet; nil
+function W.colony_owner(cid)
+    local kind, id = W.colony_carrier(cid)
+    local o
+    if kind == "planet" then
+        o = tonumber(W.field(W.object("planet", id), "owner"))
+    elseif kind == "ship" then
+        -- (a fleet's owner: the country whose fleets_manager lists it, W.fleet_owner)
+        local f = tonumber(W.field(W.object("ship", id), "fleet"))
+        o = f and W.fleet_owner and W.fleet_owner[f]
+    end
+    if o == nil or o == 4294967295 then return nil end
+    return o
+end
+
 -- W.district_zones(d) -> the zone ids of district object d, one per zone slot in slot order
 -- (4294967295 for an empty slot). 4.5 keeps them in the district (`zones = { ... }`); 4.6 keeps
 -- `zone_slots = { <id> ... }`, each a top-level `zone_slots` object { zone_slot = <name> zone = <id> }
