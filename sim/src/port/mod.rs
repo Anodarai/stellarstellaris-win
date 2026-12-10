@@ -202,6 +202,7 @@ pub fn registry() -> Registry {
 /// true when done, else a function `next(may_pause)` that runs the next step and returns whether
 /// it finished (`engine.rust` drives it).
 pub fn install(lua: &Lua, shared: crate::store::Handle, rng: Rc<RefCell<NoiseRandom>>, date: Rc<Cell<Date>>) -> mlua::Result<()> {
+    lua.set_app_data(crate::script::StoreAt::Main(shared.clone()));
     let env = Rc::new(Env { shared, world: RefCell::new(None), rng, date, lua_fns: RefCell::new(HashMap::new()), calls: RefCell::new(HashMap::new()) });
     let rust: Table = lua.globals().get("RUST")?;
     let ports = lua.create_table()?;

@@ -245,6 +245,8 @@ pub fn new_lua() -> mlua::Result<Lua> {
     crate::loc::register(&lua)?;
     // engine.newgame.triangle and engine.newgame.delaunay, in Rust (crates/stellar-newgame)
     crate::newgame::register(&lua)?;
+    // the script handler areas ported to Rust (sim/src/script/handlers)
+    crate::script::preload(&lua)?;
     lua.globals().set("E", lua.create_table()?)?;
     // the simulation's modules compiled now, the first two templates of the path above (a
     // module's compile at its first require would be a step the VM cannot stop)

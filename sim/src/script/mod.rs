@@ -14,15 +14,52 @@ pub mod scope;
 pub mod tree;
 pub mod value;
 
+use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use mlua::{Function, Lua, MultiValue, Table, Value};
 
 use crate::port::Registry;
 use crate::script::core::{Skip, Sx, R};
 use crate::script::ctx::Ctx;
-use crate::script::handlers::Handler;
+use crate::script::handlers::{Builder, Handler, Reg, When};
 use crate::script::tree::Lh;
+
+/// Where a Lua state's store is, for the handlers that read the world (set in the state's app
+/// data by `port::install` and by a worker).
+pub enum StoreAt {
+    /// the main state's: made by the Lua side after the state
+    Main(crate::store::Handle),
+    Worker(Arc<crate::store::Store>),
+}
+
+pub fn store_of(lua: &Lua) -> R<Arc<crate::store::Store>> {
+    let store = match lua.app_data_ref::<StoreAt>().as_deref() {
+        Some(StoreAt::Main(h)) => h.borrow().store.clone(),
+        Some(StoreAt::Worker(s)) => Some(s.clone()),
+        None => None,
+    };
+    match store {
+        Some(s) => Ok(s),
+        None => crate::script::core::err("a Rust handler ran without the store (STELLAR_WORLD=store)"),
+    }
+}
+
+/// The [`Sx`] the entries use: one per `simscript.eval`, which script.core's install replaces
+/// with its own (every area's shim then runs with it).
+type Holder = Rc<RefCell<Rc<Sx>>>;
+
+/// The holder of the eval the areas installed into, in the state's app data.
+struct Areas {
+    eval: usize,
+    holder: Holder,
+}
+
+fn holder_of(lua: &Lua, m: &Table) -> Option<Holder> {
+    let a = lua.app_data_ref::<Areas>()?;
+    (a.eval == m.to_pointer() as usize).then(|| a.holder.clone())
+}
 
 /// The Lua wrappers: a Rust entry returns (true, results...) or (false, message), and the wrapper
 /// raises the message as the Lua would have (a plain string, no position added).
@@ -81,9 +118,10 @@ fn ctx_arg(args: &MultiValue, i: usize) -> R<Ctx> {
 
 /// An entry: `f(sx, args)` with the counts flushed on the way out, its result as (true, ...) or
 /// (false, message).
-fn entry(lua: &Lua, sx: &Rc<Sx>, f: impl Fn(&Sx, &MultiValue) -> R<MultiValue> + 'static) -> R<Function> {
-    let sx = sx.clone();
+fn entry(lua: &Lua, holder: &Holder, f: impl Fn(&Sx, &MultiValue) -> R<MultiValue> + 'static) -> R<Function> {
+    let holder = holder.clone();
     lua.create_function(move |_, args: MultiValue| {
+        let sx = holder.borrow().clone();
         sx.counts.entries.set(sx.counts.entries.get() + 1);
         sx.depth.set(sx.depth.get() + 1);
         let r = f(&sx, &args);
@@ -111,9 +149,129 @@ fn mv(lua: &Lua, vals: impl mlua::IntoLuaMulti) -> R<MultiValue> {
     vals.into_lua_multi(lua)
 }
 
+fn wrappers(lua: &Lua) -> R<(Function, Function, Function)> {
+    lua.load(WRAP).set_name("=script.core wrap").call(())
+}
+
+fn statement(sx: &Sx, a: &MultiValue, what: &str) -> R<Rc<crate::script::tree::Stmt>> {
+    sx.stmt(&opt_table(&arg(a, 0)).ok_or_else(|| mlua::Error::RuntimeError(format!("{what} without its statement")))?)
+}
+
+/// Puts a handler's shim into its registry.
+fn put(lua: &Lua, holder: &Holder, one: &Function, none: &Function, table: &Table, reg: &Reg) -> R<()> {
+    let shim: Function = match reg.h {
+        Handler::Trigger(h) => one.call(entry(lua, holder, move |sx, a| {
+            let e = statement(sx, a, "a trigger")?;
+            let r = h(sx, &e, &ctx_arg(a, 1)?)?;
+            mv(&sx.lua()?, r)
+        })?)?,
+        Handler::Effect(h) => none.call(entry(lua, holder, move |sx, a| {
+            let e = statement(sx, a, "an effect")?;
+            h(sx, &e, &ctx_arg(a, 1)?)?;
+            Ok(MultiValue::new())
+        })?)?,
+        Handler::Link(h) => one.call(entry(lua, holder, move |sx, a| {
+            let sc = sx.scope_of(&arg(a, 0))?;
+            let r = h(sx, sc.as_ref(), &ctx_arg(a, 1)?)?;
+            Ok(MultiValue::from_vec(vec![sx.scope_value(&r)]))
+        })?)?,
+        Handler::List(h) => one.call(entry(lua, holder, move |sx, a| {
+            let sc = sx.scope_of(&arg(a, 0))?;
+            let r = h(sx, sc.as_ref(), &ctx_arg(a, 1)?)?;
+            let lua = sx.lua()?;
+            let t = lua.create_table_with_capacity(r.len(), 0)?;
+            for (k, s) in r.iter().enumerate() {
+                t.raw_set(k + 1, sx.scope_value(&Some(s.clone())))?;
+            }
+            Ok(MultiValue::from_vec(vec![Value::Table(t)]))
+        })?)?,
+        Handler::Value(h) => one.call(entry(lua, holder, move |sx, a| {
+            let r = h(sx, &ctx_arg(a, 0)?, opt_table(&arg(a, 1)).as_ref())?;
+            Ok(MultiValue::from_vec(vec![r.map(Value::Number).unwrap_or(Value::Nil)]))
+        })?)?,
+    };
+    holder.borrow().shims.borrow_mut().insert(shim.to_pointer() as usize, reg.h);
+    table.raw_set(reg.name, shim)
+}
+
+fn registry_of(sx: &Sx, h: Handler) -> R<Table> {
+    Ok(match h {
+        Handler::Trigger(_) => sx.trig.clone(),
+        Handler::Effect(_) => sx.eff.clone(),
+        Handler::Link(_) => sx.links.clone(),
+        Handler::List(_) => sx.lists.clone(),
+        Handler::Value(_) => sx.m.raw_get("TVAL")?,
+    })
+}
+
+/// An area's handlers installed into `eval`, as its Lua module did when `simscript.handlers`
+/// loaded it.
+fn area(lua: &Lua, m: Table, register: fn(&mut Builder)) -> R<()> {
+    let holder = match holder_of(lua, &m) {
+        Some(h) => h,
+        None => {
+            let sx = Rc::new(Sx::new(lua, m.clone(), handlers::all())?);
+            let holder: Holder = Rc::new(RefCell::new(sx));
+            lua.set_app_data(Areas { eval: m.to_pointer() as usize, holder: holder.clone() });
+            holder
+        }
+    };
+    let (one, _, none) = wrappers(lua)?;
+    let mut b = Builder::default();
+    register(&mut b);
+    for reg in &b.regs {
+        let sx = holder.borrow().clone();
+        let table = registry_of(&sx, reg.h)?;
+        let cur: Value = table.raw_get(reg.name)?;
+        let there = crate::script::core::truthy(&cur);
+        if (reg.when == When::Over && !there) || (reg.when == When::Absent && there) {
+            continue;
+        }
+        if let Value::Function(f) = cur {
+            sx.prevs.borrow_mut().insert((reg.h.table(), reg.name), f);
+        }
+        put(lua, &holder, &one, &none, &table, reg)?;
+    }
+    for setup in &b.setups {
+        let sx = holder.borrow().clone();
+        setup(&sx)?;
+    }
+    Ok(())
+}
+
+/// `package.preload["simscript.handlers.<area>"]` for the areas whose Lua is gone. Not in the
+/// table world (`STELLAR_WORLD=table`), which runs without them: they read the store.
+pub fn preload(lua: &Lua) -> R<()> {
+    if std::env::var("STELLAR_WORLD").as_deref() == Ok("table") {
+        return Ok(());
+    }
+    let package: Table = lua.globals().get("package")?;
+    let preload: Table = package.get("preload")?;
+    for &(name, register) in handlers::AREAS {
+        // (require calls the loader; what it returns is the module: `return function(eval)`)
+        let loader = lua.create_function(move |lua, _: MultiValue| {
+            lua.create_function(move |lua, m: Table| area(lua, m, register))
+        })?;
+        preload.set(format!("simscript.handlers.{name}"), loader)?;
+    }
+    Ok(())
+}
+
 fn install(lua: &Lua, m: Table) -> R<()> {
     let sx = Rc::new(Sx::new(lua, m.clone(), handlers::all())?);
-    let (one, two, none): (Function, Function, Function) = lua.load(WRAP).set_name("=script.core wrap").call(())?;
+    sx.core_on.set(true);
+    let holder: Holder = match holder_of(lua, &m) {
+        // the areas' shims run with this Sx from here on, and the walker knows them
+        Some(h) => {
+            let old = h.borrow().clone();
+            sx.shims.borrow_mut().extend(old.shims.borrow().iter().map(|(k, v)| (*k, *v)));
+            sx.prevs.borrow_mut().extend(old.prevs.borrow().iter().map(|(k, v)| (*k, v.clone())));
+            *h.borrow_mut() = sx.clone();
+            h
+        }
+        None => Rc::new(RefCell::new(sx.clone())),
+    };
+    let (one, two, none) = wrappers(lua)?;
     let i = sx.i.clone();
 
     // the handlers' shims, where the registry holds what they replace
@@ -125,12 +283,7 @@ fn install(lua: &Lua, m: Table) -> R<()> {
     };
     let regs = sx.handlers.regs.clone();
     for reg in regs.iter() {
-        let table = match reg.h {
-            Handler::Trigger(_) => sx.trig.clone(),
-            Handler::Effect(_) => sx.eff.clone(),
-            Handler::Link(_) => sx.links.clone(),
-            Handler::List(_) => sx.lists.clone(),
-        };
+        let table = registry_of(&sx, reg.h)?;
         let cur: Value = table.raw_get(reg.name)?;
         if reg.core {
             let own_t: Table = own.raw_get(reg.h.table())?;
@@ -148,40 +301,12 @@ fn install(lua: &Lua, m: Table) -> R<()> {
                 continue;
             }
         }
-        let shim: Function = match reg.h {
-            Handler::Trigger(h) => one.call(entry(lua, &sx, move |sx, a| {
-                let e = sx.stmt(&opt_table(&arg(a, 0)).ok_or_else(|| mlua::Error::RuntimeError("a trigger without its statement".into()))?)?;
-                let r = h(sx, &e, &ctx_arg(a, 1)?)?;
-                mv(&sx.lua()?, r)
-            })?)?,
-            Handler::Effect(h) => none.call(entry(lua, &sx, move |sx, a| {
-                let e = sx.stmt(&opt_table(&arg(a, 0)).ok_or_else(|| mlua::Error::RuntimeError("an effect without its statement".into()))?)?;
-                h(sx, &e, &ctx_arg(a, 1)?)?;
-                Ok(MultiValue::new())
-            })?)?,
-            Handler::Link(h) => one.call(entry(lua, &sx, move |sx, a| {
-                let sc = sx.scope_of(&arg(a, 0))?;
-                let r = h(sx, sc.as_ref(), &ctx_arg(a, 1)?)?;
-                Ok(MultiValue::from_vec(vec![sx.scope_value(&r)]))
-            })?)?,
-            Handler::List(h) => one.call(entry(lua, &sx, move |sx, a| {
-                let sc = sx.scope_of(&arg(a, 0))?;
-                let r = h(sx, sc.as_ref(), &ctx_arg(a, 1)?)?;
-                let lua = sx.lua()?;
-                let t = lua.create_table_with_capacity(r.len(), 0)?;
-                for (k, s) in r.iter().enumerate() {
-                    t.raw_set(k + 1, sx.scope_value(&Some(s.clone())))?;
-                }
-                Ok(MultiValue::from_vec(vec![Value::Table(t)]))
-            })?)?,
-        };
-        sx.shims.borrow_mut().insert(shim.to_pointer() as usize, reg.h);
-        table.raw_set(reg.name, shim)?;
+        put(lua, &holder, &one, &none, &table, reg)?;
     }
 
     // the entries
     let trigger_tree = sx.fn_trigger_tree.clone();
-    let trigger = one.call::<Function>(entry(lua, &sx, move |sx, a| {
+    let trigger = one.call::<Function>(entry(lua, &holder, move |sx, a| {
         let b = arg(a, 0);
         let Some(bt) = opt_table(&b) else {
             return trigger_tree.call(a.clone());
@@ -195,13 +320,13 @@ fn install(lua: &Lua, m: Table) -> R<()> {
         };
         mv(&sx.lua()?, sx.trigger(&blk, &ctx, skip)?)
     })?)?;
-    let trigger1 = one.call::<Function>(entry(lua, &sx, move |sx, a| {
+    let trigger1 = one.call::<Function>(entry(lua, &holder, move |sx, a| {
         let Some(et) = opt_table(&arg(a, 0)) else { return crate::script::core::err("attempt to index local 'e' (a nil value)") };
         let e = sx.stmt(&et)?;
         mv(&sx.lua()?, sx.trigger1(&e, &ctx_arg(a, 1)?)?)
     })?)?;
     let effect_tree = sx.fn_effect_tree.clone();
-    let effect = none.call::<Function>(entry(lua, &sx, move |sx, a| {
+    let effect = none.call::<Function>(entry(lua, &holder, move |sx, a| {
         let Some(bt) = opt_table(&arg(a, 0)) else {
             return effect_tree.call(a.clone());
         };
@@ -215,13 +340,13 @@ fn install(lua: &Lua, m: Table) -> R<()> {
         sx.effect(&blk, &ctx, skip)?;
         Ok(MultiValue::new())
     })?)?;
-    let effect1 = none.call::<Function>(entry(lua, &sx, move |sx, a| {
+    let effect1 = none.call::<Function>(entry(lua, &holder, move |sx, a| {
         let Some(et) = opt_table(&arg(a, 0)) else { return crate::script::core::err("attempt to index local 'e' (a nil value)") };
         let e = sx.stmt(&et)?;
         sx.effect1(&e, &ctx_arg(a, 1)?)?;
         Ok(MultiValue::new())
     })?)?;
-    let value = one.call::<Function>(entry(lua, &sx, move |sx, a| {
+    let value = one.call::<Function>(entry(lua, &holder, move |sx, a| {
         let v = arg(a, 0);
         let Some(vt) = opt_table(&v) else {
             if v.is_nil() {
@@ -237,12 +362,12 @@ fn install(lua: &Lua, m: Table) -> R<()> {
         let blk = sx.block(&vt)?;
         mv(&sx.lua()?, sx.apply_ops(&blk, &ctx, 0.0, false)?)
     })?)?;
-    let value_block = one.call::<Function>(entry(lua, &sx, move |sx, a| {
+    let value_block = one.call::<Function>(entry(lua, &holder, move |sx, a| {
         let Some(bt) = opt_table(&arg(a, 0)) else { return crate::script::core::err("attempt to index local 'b' (a nil value)") };
         let blk = sx.block(&bt)?;
         mv(&sx.lua()?, sx.apply_ops(&blk, &ctx_arg(a, 1)?, 0.0, false)?)
     })?)?;
-    let value_text = one.call::<Function>(entry(lua, &sx, move |sx, a| {
+    let value_text = one.call::<Function>(entry(lua, &holder, move |sx, a| {
         let t = match arg(a, 0) {
             Value::String(s) => s.to_string_lossy().to_string(),
             other => return crate::script::core::err(format!("bad argument to value_text ({})", other.type_name())),
@@ -251,7 +376,7 @@ fn install(lua: &Lua, m: Table) -> R<()> {
         mv(&sx.lua()?, sx.value_text(&t, &ctx_arg(a, 1)?, e.as_ref())?)
     })?)?;
     let apply_ops_tree = sx.fn_apply_ops_tree.clone();
-    let apply_ops = one.call::<Function>(entry(lua, &sx, move |sx, a| {
+    let apply_ops = one.call::<Function>(entry(lua, &holder, move |sx, a| {
         let Some(bt) = opt_table(&arg(a, 0)) else {
             return apply_ops_tree.call(a.clone());
         };
@@ -260,7 +385,7 @@ fn install(lua: &Lua, m: Table) -> R<()> {
         let only = crate::script::core::truthy(&arg(a, 3));
         mv(&sx.lua()?, sx.apply_ops(&blk, &ctx_arg(a, 1)?, acc, only)?)
     })?)?;
-    let resolve = two.call::<Function>(entry(lua, &sx, move |sx, a| {
+    let resolve = two.call::<Function>(entry(lua, &holder, move |sx, a| {
         let t = match arg(a, 0) {
             Value::String(s) => s.to_string_lossy().to_string(),
             other => return crate::script::core::err(format!("attempt to index local 'text' (a {} value)", other.type_name())),
@@ -269,7 +394,7 @@ fn install(lua: &Lua, m: Table) -> R<()> {
         let (found, sc) = sx.resolve(&t, &ctx_arg(a, 1)?, e.as_ref())?;
         Ok(MultiValue::from_vec(vec![Value::Boolean(found), sx.scope_value(&sc)]))
     })?)?;
-    let script_value = one.call::<Function>(entry(lua, &sx, move |sx, a| {
+    let script_value = one.call::<Function>(entry(lua, &holder, move |sx, a| {
         let t = match arg(a, 0) {
             Value::String(s) => s.to_string_lossy().to_string(),
             other => return crate::script::core::err(format!("bad argument to script_value ({})", other.type_name())),
@@ -277,7 +402,7 @@ fn install(lua: &Lua, m: Table) -> R<()> {
         let e = opt_table(&arg(a, 2)).map(Lh::T);
         mv(&sx.lua()?, sx.script_value(&t, &ctx_arg(a, 1)?, e.as_ref())?)
     })?)?;
-    let weight = one.call::<Function>(entry(lua, &sx, move |sx, a| {
+    let weight = one.call::<Function>(entry(lua, &holder, move |sx, a| {
         let Some(bt) = opt_table(&arg(a, 0)) else { return crate::script::core::err("attempt to index local 'b' (a nil value)") };
         let blk = sx.block(&bt)?;
         let base = match arg(a, 2) {
