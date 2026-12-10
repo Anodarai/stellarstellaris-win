@@ -169,7 +169,8 @@ impl Sx {
                     }
                 }
                 if let Value::Table(tv) = self.m_get(&self.s.tval)? {
-                    let f: Value = tv.raw_get(&**name)?;
+                    // (not raw: an area's __index makes the entries of scripted triggers)
+                    let f: Value = tv.get(&**name)?;
                     if let Value::Function(f) = f {
                         let r: Value = f.call((self.twin(ctx)?, ev))?;
                         if !r.is_nil() {
@@ -503,9 +504,9 @@ impl Sx {
             }
         }
         if let Value::Table(tv) = self.m_get(&self.s.tval)? {
-            let mut f: Value = tv.raw_get(name)?;
+            let mut f: Value = tv.get(name)?;
             if !truthy(&f) {
-                f = tv.raw_get(key.as_str())?;
+                f = tv.get(key.as_str())?;
             }
             if let Value::Function(f) = f {
                 let r: Value = f.call((self.twin(ctx)?, se))?;
