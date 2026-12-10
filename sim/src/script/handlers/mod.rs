@@ -7,6 +7,7 @@
 //! in `package.preload` (`script::preload`), so it is installed where its file was loaded, with
 //! script.core or without it.
 
+pub mod diplomacy;
 pub mod planet;
 pub mod starbase;
 
@@ -28,6 +29,8 @@ pub type ListFn = fn(&Sx, Option<&Scope>, &Ctx) -> R<Vec<Scope>>;
 /// `eval.TVAL[name](ctx, e)`: the number the trigger compares, or nil (`e` may be no statement:
 /// the handler reads `e.value` itself)
 pub type ValueFn = fn(&Sx, &Ctx, Option<&Table>) -> R<Option<f64>>;
+/// `eval.TRIGGER_VALUES[name](ctx)`: a numeric trigger's value without parameters
+pub type CountFn = fn(&Sx, &Ctx) -> R<f64>;
 
 #[derive(Clone, Copy)]
 pub enum Handler {
@@ -36,6 +39,7 @@ pub enum Handler {
     Link(LinkFn),
     List(ListFn),
     Value(ValueFn),
+    TriggerValue(CountFn),
 }
 
 impl Handler {
@@ -47,6 +51,7 @@ impl Handler {
             Handler::Link(_) => "LINKS",
             Handler::List(_) => "LISTS",
             Handler::Value(_) => "TVAL",
+            Handler::TriggerValue(_) => "TRIGGER_VALUES",
         }
     }
 
@@ -58,6 +63,7 @@ impl Handler {
             Handler::Link(_) => "link",
             Handler::List(_) => "list",
             Handler::Value(_) => "value",
+            Handler::TriggerValue(_) => "trigger_value",
         }
     }
 }
@@ -124,6 +130,9 @@ impl Builder {
     pub fn value_absent(&mut self, name: &'static str, f: ValueFn) {
         self.add(name, Handler::Value(f), false, When::Absent);
     }
+    pub fn trigger_value(&mut self, name: &'static str, f: CountFn) {
+        self.add(name, Handler::TriggerValue(f), false, When::Always);
+    }
     pub fn core_trigger(&mut self, name: &'static str, f: TrigFn) {
         self.add(name, Handler::Trigger(f), true, When::Always);
     }
@@ -139,8 +148,12 @@ impl Builder {
 }
 
 /// The areas whose Lua is gone, each under its name in `simscript/handlers/init.lua`'s list.
-pub const AREAS: &[(&str, fn(&mut Builder))] =
-    &[("fleet_actions", fleet::register_actions), ("fleet", fleet::register), ("starbase", starbase::register)];
+pub const AREAS: &[(&str, fn(&mut Builder))] = &[
+    ("diplomacy", diplomacy::register),
+    ("fleet_actions", fleet::register_actions),
+    ("fleet", fleet::register),
+    ("starbase", starbase::register),
+];
 
 /// What script.core itself installs (the areas in [`AREAS`] install themselves).
 pub fn all() -> Handlers {

@@ -14,13 +14,16 @@ Everything was read in the GOG 4.5.2 build with its PDB; the addresses are GOG R
 | file | what it holds |
 |---|---|
 | `sim/lua/engine/diplomacy.lua` | The world-reading functions: relations and their flags, pacts, counters, rivals, wars, truces, attitudes, subjects, federations, the galactic community, and access. It only reads; nothing draws. |
-| `sim/lua/simscript/handlers/diplomacy.lua` | The triggers, values, scope links and iterators. They are added to `eval.TRIG` and `eval.LISTS`, and their values to `eval.TRIGGER_VALUES`. It loads the parts below. |
-| `sim/lua/simscript/handlers/diplomacy_common.lua` | The parts' shared helpers: parameters, values, dates, the writers (relations made when missing, id lists, `key = yes`), the stores of the scopes `engine.world.KINDS` does not name. |
-| `sim/lua/simscript/handlers/diplomacy_relations.lua` | Communications, contact, trust, threat, relation flags, truces, rivals, guarantees, claims, casus belli, intel and intel reports, envoys, power and weight, the AI's attitude behaviours. |
-| `sim/lua/simscript/handlers/diplomacy_wars.lua` | Declaring, joining and leaving wars, war goals, war exhaustion, proxy wars, a new war's participants. |
-| `sim/lua/simscript/handlers/diplomacy_federations.lua` | Federations (members, associates, progression, laws, settings, leaving, dissolving), federation fleets, the galactic community (members, resolutions, votes). |
-| `sim/lua/simscript/handlers/diplomacy_agreements.lua` | Subject agreements: making a subject, presets, terms and rules, loyalty, the specialist conversion. |
-| `sim/lua/simscript/handlers/diplomacy_espionage.lua` | Spy networks, espionage operations and assets. |
+| `sim/src/script/handlers/diplomacy/base.rs` | The triggers, values, scope links and iterators. They are added to `eval.TRIG` and `eval.LISTS`, and their values to `eval.TRIGGER_VALUES`. |
+| `sim/src/script/handlers/diplomacy/common.rs` | The submodules' shared helpers: parameters, values, dates, the writers (relations made when missing, id lists, `key = yes`), the stores of the scopes `engine.world.KINDS` does not name. |
+| `sim/src/script/handlers/diplomacy/relations.rs` | Communications, contact, trust, threat, relation flags, truces, rivals, guarantees, claims, casus belli, intel and intel reports, envoys, power and weight, the AI's attitude behaviours. |
+| `sim/src/script/handlers/diplomacy/wars.rs` | Declaring, joining and leaving wars, war goals, war exhaustion, proxy wars, a new war's participants. |
+| `sim/src/script/handlers/diplomacy/federations.rs` | Federations (members, associates, progression, laws, settings, leaving, dissolving), federation fleets, the galactic community (members, resolutions, votes). |
+| `sim/src/script/handlers/diplomacy/agreements.rs` | Subject agreements: making a subject, presets, terms and rules, loyalty, the specialist conversion. |
+| `sim/src/script/handlers/diplomacy/espionage.rs` | Spy networks, espionage operations and assets. |
+
+The handlers are Rust (`sim/src/script/handlers/diplomacy.rs`, installed as the area `diplomacy`
+of `handlers::AREAS`, with `script.core` or without it; the table world runs without them).
 
 `engine.diplomacy` is the one implementation, and these use it:
 

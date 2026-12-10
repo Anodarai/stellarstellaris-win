@@ -304,7 +304,7 @@ end
 
 -- ---------------------------------------------------------------------------------------------
 -- diplomacy: a country's relations, the pacts, rivals and federations are the script layer's own
--- (simscript/handlers/diplomacy.lua over engine.diplomacy); only the envoys are here
+-- (sim/src/script/handlers/diplomacy.rs over engine.diplomacy); only the envoys are here
 
 script.relation = require("engine.diplomacy").relation
 

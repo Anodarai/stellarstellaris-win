@@ -232,7 +232,7 @@ Same commands on both (autosave_2212.07.01, 1600 x 900, the game by `headless/vi
   g15_before/after.png) and its saves after Leave and after Join (join_2212.sav: the game's own
   save after Leave with left_galactic_community taken out): the same members, influence, timed
   modifier, flag and opinion_fellow_galcom_member modifiers. This needed the script layer's
-  has_opinion_modifier trigger (simscript/handlers/diplomacy.lua; engine/ethics/script.lua had it
+  has_opinion_modifier trigger (sim/src/script/handlers/diplomacy.rs; engine/ethics/script.lua had it
   only while the ethics evaluate) and the commands' script effects applied at once
   (simscript.eval.sync after each on_action and effect run).
 - In a real window (winshot under Xvfb, the save loaded from Load Game): the federation opened from
