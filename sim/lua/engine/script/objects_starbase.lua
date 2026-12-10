@@ -1,5 +1,5 @@
 -- engine/script/objects_starbase.lua : the engine side of the starbase package's effects
--- (simscript/handlers/starbase.lua queues them): starbase modules, buildings, components and size;
+-- (sim/src/script/handlers/starbase.rs queues them): starbase modules, buildings, components and size;
 -- megastructures (removal, upgrades, overclocks, halts, links, bypass creation), bypasses
 -- (gateways, locks), hyperlanes, asteroid belts, star classes, ambient objects, sectors, psionic
 -- auras, the AI's starbase design overrides, closed borders. Each applier writes the world in the

@@ -8,6 +8,7 @@
 //! script.core or without it.
 
 pub mod planet;
+pub mod starbase;
 
 use std::rc::Rc;
 
@@ -138,7 +139,8 @@ impl Builder {
 }
 
 /// The areas whose Lua is gone, each under its name in `simscript/handlers/init.lua`'s list.
-pub const AREAS: &[(&str, fn(&mut Builder))] = &[("fleet_actions", fleet::register_actions), ("fleet", fleet::register)];
+pub const AREAS: &[(&str, fn(&mut Builder))] =
+    &[("fleet_actions", fleet::register_actions), ("fleet", fleet::register), ("starbase", starbase::register)];
 
 /// What script.core itself installs (the areas in [`AREAS`] install themselves).
 pub fn all() -> Handlers {
