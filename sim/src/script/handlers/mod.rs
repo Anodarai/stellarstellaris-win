@@ -7,6 +7,8 @@
 //! in `package.preload` (`script::preload`), so it is installed where its file was loaded, with
 //! script.core or without it.
 
+pub mod starbase;
+
 use std::rc::Rc;
 
 use mlua::Table;
@@ -134,7 +136,7 @@ impl Builder {
 }
 
 /// The areas whose Lua is gone, each under its name in `simscript/handlers/init.lua`'s list.
-pub const AREAS: &[(&str, fn(&mut Builder))] = &[];
+pub const AREAS: &[(&str, fn(&mut Builder))] = &[("starbase", starbase::register)];
 
 /// What script.core itself installs (the areas in [`AREAS`] install themselves).
 pub fn all() -> Handlers {
