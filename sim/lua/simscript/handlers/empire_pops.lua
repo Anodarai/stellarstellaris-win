@@ -1,5 +1,5 @@
 -- simscript/handlers/empire_pops.lua : the empire's pop group effects: sizes, ethics and the ethos
--- (pop groups and countries), pop factions. Loaded by handlers/empire.lua with its helpers (H).
+-- (pop groups and countries), pop factions. Loaded by empire.rs's setup with empire_shared's helpers (H).
 -- docs/script_empire.md has each one's class; the Linux 4.5.2 addresses are in the comments.
 --
 -- Fixed point is the game's: int64 raw values, 1.0 = 100000, products and quotients truncated.

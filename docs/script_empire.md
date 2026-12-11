@@ -12,13 +12,14 @@ policies and edicts, ethics, civics and the government, pop factions and pop gro
 
 | file | what it holds |
 |---|---|
-| `sim/lua/simscript/handlers/empire.lua` | The helpers (scopes to countries, species, pop groups, leaders; the species rights entries; trait definitions), the lists of the empire's iterators and its scope links. It loads the files below. The iterators over its lists are the walker's, `weights` and `inverse` included. |
-| `sim/lua/simscript/handlers/empire_triggers.lua` | The triggers. Numeric ones are also values (`trigger:<name>`, `eval.TVAL`). |
+| `sim/src/script/handlers/empire.rs` (was `empire.lua`) | The lists of the empire's iterators and its scope links, in Rust (wave 4, the `empire` area of `handlers::AREAS`). Its setup loads the four Lua files below with the helpers of `empire_shared.lua`. The iterators over its lists are the walker's, `weights` and `inverse` included. |
+| `sim/lua/simscript/handlers/empire_shared.lua` | The helpers the Lua files below share (`H`: scopes to countries, species, pop groups, leaders; the species rights entries; trait definitions; game rules), which `empire.lua` made. It goes when they move to Rust. |
+| `sim/src/script/handlers/empire/triggers.rs` (was `empire_triggers.lua`) | The triggers. Numeric ones are also values (`trigger:<name>`, `eval.TVAL`). |
 | `sim/lua/simscript/handlers/empire_effects.lua` | The government, policies, the agenda, edicts, names, titles, flags, `kill_leader`. |
 | `sim/lua/simscript/handlers/empire_pops.lua` | Pop group sizes, ethics (pop groups and countries), pop factions. |
 | `sim/lua/simscript/handlers/empire_leaders.lua` | Leaders: age, skill, traits, flags, the pool, exiled and saved leaders, clones. |
 | `sim/lua/simscript/handlers/empire_species.lua` | Species, the founder / built / dominant species, modification and merging, the species rights. |
-| `sim/lua/simscript/handlers/empire_council.lua` | The galactic council and the federation's free migration. |
+| `sim/src/script/handlers/empire/council.rs` (was `empire_council.lua`) | The galactic council and the federation's free migration. |
 
 The world is read and written through `engine.world`, the game's definitions through
 `engine.defs`. The save keys each keyword reads or writes are in its comment.
@@ -48,7 +49,7 @@ an effect: the miss is the example's, after the link resolved.
 
 ## Triggers
 
-Each trigger's comment in `empire_triggers.lua` names its class and what it reads. In brief:
+Each trigger's comment in `empire/triggers.rs` names its class and what it reads. In brief:
 
 - **Leaders:** `leader_age` (`age`), `has_experience` (`experience`), `has_total_skill` (`level` +
   `bonus_skill_level`), `leader_years_of_service` (years since `recruitment_date`), `leader_lifespan`,
@@ -143,7 +144,7 @@ event scopes) unless the comment says otherwise.
 
 ## The galactic council
 
-`empire_council.lua`: membership (AddMember, AddToCouncil: their draws and on_actions), permanent
+`empire/council.rs`: membership (AddMember, AddToCouncil: their draws and on_actions), permanent
 seats, the council's size, veto and emergency measures, the emperor's flag, imperial authority,
 and the federation's `set_free_migration` (the progression setting and the manual pacts it
 clears).

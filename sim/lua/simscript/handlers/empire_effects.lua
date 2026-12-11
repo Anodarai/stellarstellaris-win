@@ -1,6 +1,6 @@
 -- simscript/handlers/empire_effects.lua : the empire's effects (species and traits, leaders, the
 -- council, policies and edicts, ethics, civics and the government, pop groups and factions).
--- Loaded by handlers/empire.lua with its helpers (H). docs/script_empire.md has each one's class.
+-- Loaded by empire.rs's setup with empire_shared's helpers (H). docs/script_empire.md has each one's class.
 
 return function(eval, H)
     local S, NONE, world, E = H.S, H.NONE, H.world, H.E

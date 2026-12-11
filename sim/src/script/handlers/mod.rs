@@ -8,6 +8,7 @@
 //! script.core or without it.
 
 pub mod diplomacy;
+pub mod empire;
 pub mod planet;
 pub mod runtime;
 pub mod starbase;
@@ -152,6 +153,7 @@ impl Builder {
 pub const AREAS: &[(&str, fn(&mut Builder))] = &[
     ("runtime", runtime::register),
     ("diplomacy", diplomacy::register),
+    ("empire", empire::register),
     ("fleet_actions", fleet::register_actions),
     ("fleet", fleet::register),
     ("starbase", starbase::register),
