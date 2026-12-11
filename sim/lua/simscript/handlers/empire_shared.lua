@@ -1,10 +1,8 @@
--- simscript/handlers/empire.lua : the empire's script keywords: species and their traits, leaders,
--- the council and its agendas, policies and edicts, ethics, civics and the government, pop
--- factions and pop groups (docs/script_empire.md has each keyword's class in the 4.5.2 Linux build,
--- its semantics there and what is approximated). The world is read and written through
--- engine.world; the game's definitions through engine.defs.
---
--- Numeric triggers are also values (`value = trigger:<name>`): eval.TVAL[name](ctx).
+-- simscript/handlers/empire_shared.lua : the helpers the empire area's Lua files share (`H`), made
+-- by empire.lua until wave 4 moved its own keywords, empire_triggers.lua and empire_council.lua to
+-- Rust (sim/src/script/handlers/empire.rs). The Rust area's setup calls this and hands the table to
+-- empire_effects, empire_pops, empire_leaders and empire_species (empire B), which still need it;
+-- it goes with them. It registers no keyword (numeric and boolean register when called).
 
 return function(eval)
     local I = eval._internal
@@ -344,7 +342,8 @@ return function(eval)
     end
 
     -- ------------------------------------------------------------------------------------------
-    -- lists (iterators: any_ / every_ / random_ / ordered_ / count_)
+    -- scopes and the species lists' helpers
+
 
     local function scopes(kind, ids)
         local out = {}
@@ -362,55 +361,6 @@ return function(eval)
             table.sort(species_trait_keys)
         end
         return species_trait_keys
-    end
-    -- existing_species_traits (no scope): every species trait
-    LISTS["existing_species_traits"] = function()
-        return scopes("trait", all_species_traits())
-    end
-    -- owned_pop_species: the species of the country's pop groups, each once (exact species)
-    LISTS["owned_pop_species"] = function(sc)
-        if sc.kind ~= "country" then return {} end
-        sync()
-        local out, seen = {}, {}
-        for _, g in ipairs(pop_groups(sc)) do
-            local s = group_species(g)
-            if s and not seen[s] and group_size(g) > 0 then
-                seen[s] = true
-                out[#out + 1] = S("species", s)
-            end
-        end
-        return out
-    end
-    -- pool_leader: the country's recruitable leaders
-    LISTS["pool_leader"] = function(sc)
-        if sc.kind ~= "country" then return {} end
-        sync()
-        return scopes("leader", pool_leaders(obj("country", sc.id)))
-    end
-    -- trait_of_species: the scope's species' traits
-    LISTS["trait_of_species"] = function(sc)
-        local sid = species_of(sc)
-        if not sid then return {} end
-        sync()
-        return scopes("trait", species_traits(sid))
-    end
-    -- trait_available_for_species: the species traits the species has not, allowed for its
-    -- archetype (allowed_archetypes) [I: the DLC lock not read]
-    LISTS["trait_available_for_species"] = function(sc)
-        local sid = species_of(sc)
-        if not sid then return {} end
-        sync()
-        local have = set_of(species_traits(sid))
-        local arch = archetype_of(sid)
-        local out = {}
-        for _, k in ipairs(all_species_traits()) do
-            if not have[k] then
-                local b = trait_def(k)
-                local allowed = tokens(dfield(b, "allowed_archetypes"))
-                if #allowed == 0 or set_of(allowed)[arch] then out[#out + 1] = S("trait", k) end
-            end
-        end
-        return out
     end
     -- the species of a scope's pops (CCountry::_ListSpecies @23c35b0, CColony::ListSpecies
     -- @28a50a0 [V]): exact (each sub-species) or one per base species, the first sub-species met
@@ -437,96 +387,19 @@ return function(eval)
         end
         return out
     end
-    LISTS["exact_species"] = function(sc) sync() return scope_species(sc, false) end
-    LISTS["species"] = function(sc) sync() return scope_species(sc, true) end
 
-    -- ------------------------------------------------------------------------------------------
-    -- scope links
-
-    -- a country's (or the object's owner's) heir: the government's heir [I: government.heir]
-    LINKS["heir"] = function(cur)
-        local c = country(cur)
-        local h = tonumber(field(gov(c), "heir")) or tonumber(field(c, "heir"))
-        return h and leader(h) and S("leader", h) or nil
+    -- a game rule (common/game_rules: a trigger block) with this and from
+    local function rule(name, this, from)
+        local b, file = def("common/game_rules", name)
+        if type(b) ~= "table" then return true end
+        local c = eval.new_ctx(this, from, nil, file)
+        return eval.trigger(b, c) == true
     end
-    -- built_species: a country's built_species_ref
-    LINKS["built_species"] = function(cur)
-        if cur.kind ~= "country" then return nil end
-        local s = tonumber(field(obj("country", cur.id), "built_species_ref"))
-        return s and species(s) and S("species", s) or nil
+    -- the game rule species_has_happiness (CCountry::SpeciesHasHappiness @23b6580 [V]): this the
+    -- species, from the country (none without an owner)
+    local function species_has_happiness(sid, cid)
+        return rule("species_has_happiness", S("species", sid), cid and S("country", cid) or NONE)
     end
-    -- creator: a leader's country of origin (`creator`)
-    LINKS["creator"] = function(cur)
-        if cur.kind ~= "leader" then return nil end
-        local c = tonumber(field(leader(cur.id), "creator"))
-        return c and obj("country", c) and S("country", c) or nil
-    end
-    -- pop_faction: a pop group's faction (its `factions`' first), a leader's (the faction it
-    -- leads), a faction itself
-    LINKS["pop_faction"] = function(cur)
-        if cur.kind == "pop_faction" then return cur end
-        if cur.kind == "pop_group" then
-            local f = world.list(field(group(cur.id), "factions"))[1]
-            return f and S("pop_faction", tonumber(f)) or nil
-        end
-        if cur.kind == "leader" then
-            for _, fid in ipairs(world.all("pop_factions")) do
-                if tonumber(field(obj("pop_factions", fid), "leader")) == cur.id then return S("pop_faction", fid) end
-            end
-        end
-        return nil
-    end
-    -- the species growing, assembling, declining on a planet (the colony's growth: its pop
-    -- groups' last month growth) [I: the colony's growth species fields not in the save]
-    local function growth_species(cur, which)
-        local pid = cur.kind == "planet" and cur.id or nil
-        if not pid then return nil end
-        local best, bv
-        for _, g in ipairs(world.pop_groups_of[pid] or {}) do
-            local s = group_species(g)
-            local robo = s and robotic_archetype(archetype_of(s))
-            local v = num(field(group(g), "last_month_growth"))
-            local fits = (which == "growing" and v > 0 and not robo) or (which == "assembling" and v > 0 and robo)
-                or (which == "declining" and v < 0)
-            if fits and (bv == nil or math.abs(v) > bv) then best, bv = s, math.abs(v) end
-        end
-        return best and S("species", best) or nil
-    end
-    LINKS["growing_species"] = function(cur) sync() return growth_species(cur, "growing") end
-    LINKS["assembling_species"] = function(cur) sync() return growth_species(cur, "assembling") end
-    LINKS["declining_species"] = function(cur) sync() return growth_species(cur, "declining") end
-    -- unhappiest_pop: the pop group of the scope with the lowest happiness
-    LINKS["unhappiest_pop"] = function(cur)
-        sync()
-        local best, bv
-        for _, g in ipairs(pop_groups(cur)) do
-            local h = tonumber(field(group(g), "happiness"))
-            if h and group_size(g) > 0 and (bv == nil or h < bv) then best, bv = g, h end
-        end
-        return best and S("pop_group", best) or nil
-    end
-    -- last_created_leader / last_created_species / last_created_pop_faction: the object the
-    -- script's last create_* made (its handle in the context), else the last one made anywhere in
-    -- the game (the save's last_created_leader, last_created_species_ref) [V save keys]
-    I.CREATED_KIND.pop_faction = I.CREATED_KIND.pop_faction or "pop_faction"
-    I.CREATED_KIND.species = I.CREATED_KIND.species or "species"
-    local function last_created(kind, meta_key)
-        return function(_, ctx)
-            local h = ctx and ctx.created and ctx.created[kind]
-            local id
-            if h then
-                sync()
-                id = E.resolve(h)
-            else
-                id = tonumber(world.meta[meta_key])
-            end
-            if id and world.object(kind == "pop_faction" and "pop_factions" or kind, id) then return S(kind, id) end
-            return nil
-        end
-    end
-    LINKS["last_created_leader"] = last_created("leader", "last_created_leader")
-    LINKS["last_created_species"] = last_created("species", "last_created_species_ref")
-    LINKS["last_created_pop_faction"] = last_created("pop_faction", "last_created_pop_faction")
 
     local H = {
         I = I, S = S, E = E, NONE = NONE, world = world, unq = unq, obj = obj, field = field, num = num,
@@ -544,11 +417,10 @@ return function(eval)
         planet_owner = planet_owner,
         scope_species = scope_species, colony_of_planet = colony_of_planet, now_days = now_days,
     }
-    -- the triggers and the effects, in their own files
-    require("simscript.handlers.empire_triggers")(eval, H)
-    require("simscript.handlers.empire_effects")(eval, H)
-    require("simscript.handlers.empire_pops")(eval, H)
-    require("simscript.handlers.empire_leaders")(eval, H)
-    require("simscript.handlers.empire_species")(eval, H)
-    require("simscript.handlers.empire_council")(eval, H)
+    H.rule = rule
+    -- the country's runtime-only last changed policy group (CCountry +0x2a98: set by ChangePolicy,
+    -- not saved [V]); the policy effects and commands set it, last_changed_policy reads it
+    H.last_policy = {}
+    H.species_has_happiness = species_has_happiness
+    return H
 end

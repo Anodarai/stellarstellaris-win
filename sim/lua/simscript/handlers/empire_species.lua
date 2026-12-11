@@ -1,6 +1,6 @@
 -- simscript/handlers/empire_species.lua : the empire's species effects (the species' own data,
 -- founder / built / dominant species, modification, merging, the species rights effects). Loaded
--- by handlers/empire.lua with its helpers (H). docs/script_empire.md has each one's class; the
+-- by empire.rs's setup with empire_shared's helpers (H). docs/script_empire.md has each one's class; the
 -- Linux 4.5.2 addresses are in the comments. A species' save layout is CSpecies::WriteMembers'
 -- (0x1fc3c70).
 

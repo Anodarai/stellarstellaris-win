@@ -1,5 +1,5 @@
 -- simscript/handlers/empire_leaders.lua : the empire's leader effects (age, skill, traits, flags,
--- the recruitment pool, exiled and saved leaders, clones). Loaded by handlers/empire.lua with its
+-- the recruitment pool, exiled and saved leaders, clones). Loaded by empire.rs's setup with empire_shared's
 -- helpers (H). docs/script_empire.md has each one's class; the Linux 4.5.2 addresses are in the
 -- comments. A leader's save layout is CLeader::WriteMembers' (0x1d037e0).
 
