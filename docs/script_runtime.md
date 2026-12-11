@@ -1,11 +1,11 @@
 # Script keywords the simulation hits at run time, and the most used ones of vanilla
 
-What `sim/lua/simscript/handlers/runtime.lua` evaluates, how the game evaluates each keyword, and
+What `sim/src/script/handlers/runtime.rs` evaluates, how the game evaluates each keyword, and
 where the save keeps what it reads (`sim/lua/engine/script/runtime.lua` reads it). It began with
 the triggers, links, lists and value forms a 180-day run from `autosave_2210.01.01` reached
 without an implementation ("not implemented, hit while running", "reads the save does not answer
 yet"), and went on with the most used ones in vanilla that are neither diplomacy (war, peace,
-rivals, pacts, hostility, opinion, access, espionage and intel: `simscript/handlers/diplomacy.lua`)
+rivals, pacts, hostility, opinion, access, espionage and intel: `sim/src/script/handlers/diplomacy.rs`)
 nor effects (`simscript/handlers/creation.lua`).
 
 Reverse engineered from the GOG 4.5.2 build and its PDB on hippo (`/root/fnm_tmp`: `annotate.py`,
@@ -57,10 +57,15 @@ Contents: [conventions](#conventions-of-the-games-triggers), [the code](#the-cod
 
 ## The code
 
-- `sim/lua/simscript/handlers/runtime.lua` (`return function(eval) ... end`, loaded by
-  `simscript/handlers/init.lua`): the handlers in `eval.TRIG`, `eval.LINKS`, `eval.LISTS`, the
-  numbers in `eval.TVAL`, value operations in `eval.VALUE_OP`, `eval.pow`. `numeric(name, kinds,
-  value)` makes a comparison trigger and its `trigger:` value from one function.
+- `sim/src/script/handlers/runtime.rs` and `runtime/` (installed through `handlers::AREAS` where
+  `simscript/handlers/init.lua` lists `runtime`): the handlers in `eval.TRIG`, `eval.LINKS`,
+  `eval.LISTS`, the numbers in `eval.TVAL`, value operations in `eval.VALUE_OP`, `eval.pow`.
+  `numeric!(b, name, kinds, value)` makes a comparison trigger and its `trigger:` value from one
+  function.
+- `sim/lua/simscript/handlers/runtime_hot.lua`, loaded by the above: the ten most called keywords
+  (`is_country_type`, `is_ai`, `has_ethic`, `has_trait`, `is_planet_class`, `has_component`,
+  `has_active_building`, `is_inside_storm`, `is_nomadic`, `has_covenant`), still Lua while the
+  readers they call are.
 - `sim/lua/engine/script/runtime.lua`: the world readers (systems, carriers, colonies, starbases,
   fleets, storms, megastructures, council positions, sectors, AI strategy lists, ...), and the
   store names it adds to `engine.world.KINDS` (`cosmic_storm`, `council_position`, `colony`,

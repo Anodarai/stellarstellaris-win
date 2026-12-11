@@ -155,17 +155,6 @@ pub fn call(sx: &Sx, module: &'static str, name: &str, args: impl IntoLuaMulti) 
     sx.mcall(module, name, args)
 }
 
-/// A function written in Lua, made once: `chunk` is given eval and returns it.
-pub fn lua_fn(sx: &Sx, key: &str, chunk: &str) -> R<Function> {
-    let lua = sx.lua()?;
-    if let Value::Function(f) = lua.named_registry_value::<Value>(key)? {
-        return Ok(f);
-    }
-    let f: Function = lua.load(chunk).set_name(format!("={key}")).call(sx.m.clone())?;
-    lua.set_named_registry_value(key, f.clone())?;
-    Ok(f)
-}
-
 /// engine.world.field(obj, key)
 pub fn field(sx: &Sx, obj: &Value, key: impl mlua::IntoLua) -> R<Value> {
     call(sx, "engine.world", "field", (obj.clone(), key))

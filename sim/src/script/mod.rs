@@ -194,6 +194,10 @@ fn put(lua: &Lua, holder: &Holder, one: &Function, none: &Function, table: &Tabl
             }
             Ok(MultiValue::from_vec(vec![Value::Table(t)]))
         })?)?,
+        Handler::TriggerValue(h) => one.call(entry(lua, holder, move |sx, a| {
+            let r = h(sx, &ctx_arg(a, 0)?)?;
+            Ok(MultiValue::from_vec(vec![Value::Number(r)]))
+        })?)?,
         Handler::Value(h) => one.call(entry(lua, holder, move |sx, a| {
             let r = h(sx, &ctx_arg(a, 0)?, opt_table(&arg(a, 1)).as_ref())?;
             Ok(MultiValue::from_vec(vec![r.map(Value::Number).unwrap_or(Value::Nil)]))
@@ -210,6 +214,7 @@ fn registry_of(sx: &Sx, h: Handler) -> R<Table> {
         Handler::Link(_) => sx.links.clone(),
         Handler::List(_) => sx.lists.clone(),
         Handler::Value(_) => sx.m.raw_get("TVAL")?,
+        Handler::TriggerValue(_) => sx.m.raw_get("TRIGGER_VALUES")?,
     })
 }
 

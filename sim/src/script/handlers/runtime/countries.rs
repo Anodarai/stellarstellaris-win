@@ -200,7 +200,7 @@ fn is_active_resolution(sx: &Sx, e: &Stmt, _: &Ctx) -> R<bool> {
     let Some(r) = rt(sx)? else { return Ok(false) };
     let Some(v) = e.value.text() else { return Ok(false) };
     sx.sync()?;
-    let holds = lua_fn(sx, "runtime.resolution_holds", RESOLUTION_HOLDS)?;
+    let holds = sx.lua_fn("runtime.resolution_holds", RESOLUTION_HOLDS)?;
     r.b("is_active_resolution", (v, holds))
 }
 

@@ -150,6 +150,8 @@ pub struct Sx {
     world: OnceCell<Rc<World>>,
     /// [`Sx::module`]'s
     modules: RefCell<HashMap<&'static str, Table>>,
+    /// [`Sx::lua_fn`]'s
+    chunks: RefCell<HashMap<&'static str, Function>>,
 }
 
 /// Lua strings read often.
@@ -298,6 +300,7 @@ impl Sx {
             prevs: RefCell::new(HashMap::new()),
             world: OnceCell::new(),
             modules: RefCell::new(HashMap::new()),
+            chunks: RefCell::new(HashMap::new()),
         })
     }
 
@@ -329,6 +332,17 @@ impl Sx {
         let t: Table = require.call(name)?;
         self.modules.borrow_mut().insert(name, t.clone());
         Ok(t)
+    }
+
+    /// The function a chunk of Lua returns, given `simscript.eval` (for the few things a handler
+    /// still needs Lua for), kept under `key`.
+    pub fn lua_fn(&self, key: &'static str, chunk: &str) -> R<Function> {
+        if let Some(f) = self.chunks.borrow().get(key) {
+            return Ok(f.clone());
+        }
+        let f: Function = self.lua()?.load(chunk).set_name(format!("={key}")).call(self.m.clone())?;
+        self.chunks.borrow_mut().insert(key, f.clone());
+        Ok(f)
     }
 
     /// require(module)[name](args)
