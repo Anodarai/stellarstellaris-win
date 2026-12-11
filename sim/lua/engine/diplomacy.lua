@@ -1,5 +1,5 @@
 -- engine/diplomacy.lua : what the game knows about war, peace and diplomacy, read from the world
--- (the save's own fields), for the script layer (simscript/handlers/diplomacy.lua), the AI's
+-- (the save's own fields), for the script layer (sim/src/script/handlers/diplomacy.rs), the AI's
 -- opinion and attitudes (engine/ai) and the fleets' access (engine/fleets). One implementation:
 -- the triggers, the opinion terms and the pathfinder read the same functions.
 --

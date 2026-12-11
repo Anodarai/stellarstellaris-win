@@ -138,11 +138,19 @@ return function(eval)
         if not o or o == 4294967295 then return nil end
         return o
     end
+    -- a colony's owner: its planet's, or for a colony carried by a ship (4.6 arks) the ship's fleet's
+    local function colony_owner(cid)
+        local p = world.colony_planet and world.colony_planet[cid]
+        if p then return planet_owner(p) end
+        local o = world.colony_owner and world.colony_owner(cid)
+        if o and o ~= 4294967295 then return o end
+        return nil
+    end
     local function country_of(sc)
         if not sc or sc == NONE then return nil end
         if sc.kind == "country" then return sc.id end
         if sc.kind == "planet" then return planet_owner(sc.id) end
-        if sc.kind == "colony" then return planet_owner(world.colony_planet and world.colony_planet[sc.id]) end
+        if sc.kind == "colony" then return colony_owner(sc.id) end
         -- (a leader's country, a pop group's planet's owner)
         if sc.kind == "leader" then
             local l = world.object("leader", sc.id)
@@ -151,8 +159,7 @@ return function(eval)
         elseif sc.kind == "pop_group" then
             local g = world.object("pop_groups", sc.id)
             local col = g and tonumber(world.field(g, "planet"))
-            local p = col and world.colony_planet and world.colony_planet[col] or col
-            if p then return planet_owner(p) end
+            if col then return colony_owner(col) end
         end
         if E and E.owner_of then
             local o = E.owner_of(sc.kind, sc.id)

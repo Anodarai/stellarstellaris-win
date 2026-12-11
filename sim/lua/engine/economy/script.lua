@@ -65,9 +65,12 @@ local function group_planet(id)
     return planet_of_colony(tonumber(world.field(group(id), "planet")))
 end
 
+-- a pop group's owner: its colony's planet's, or a ship-carried colony's (4.6 arks) owner
 local function group_owner(id)
-    local p = group_planet(id)
-    return p and tonumber(world.field(world.object("planet", p), "owner"))
+    local col = tonumber(world.field(group(id), "planet"))
+    local p = planet_of_colony(col)
+    if p then return tonumber(world.field(world.object("planet", p), "owner")) end
+    return col and world.colony_owner and world.colony_owner(col)
 end
 
 local function species_traits(sid)
@@ -132,6 +135,9 @@ links.owner = function(cur, ctx)
         return country_scope(group_owner(cur.id))
     elseif cur.kind == "planet" then
         return country_scope(world.field(world.object("planet", cur.id), "owner"))
+    elseif cur.kind == "colony" then
+        -- (a ship-carried colony's, 4.6 arks: planet colonies are planet scopes here)
+        return country_scope(world.colony_owner and world.colony_owner(cur.id))
     elseif cur.kind == "army" then
         return country_scope(world.field(world.object("army", cur.id), "owner"))
     elseif cur.kind == "ship" or cur.kind == "starbase" or cur.kind == "fleet" then
@@ -155,8 +161,14 @@ links.planet = function(cur, ctx)
     return orig_links.planet(cur, ctx)
 end
 links.colony = function(cur, ctx)
-    if cur.kind == "planet" then return cur end
-    if cur.kind == "pop_group" then return links.planet(cur, ctx) end
+    if cur.kind == "planet" or cur.kind == "colony" then return cur end
+    if cur.kind == "pop_group" then
+        -- a ship-carried colony (4.6 arks) has no planet: the colony itself
+        local col = tonumber(world.field(group(cur.id), "planet"))
+        local p = planet_of_colony(col)
+        if p then return S("planet", p) end
+        return col and world.object("colony", col) and S("colony", col) or nil
+    end
     return nil
 end
 links.species = function(cur)
@@ -292,7 +304,7 @@ end
 
 -- ---------------------------------------------------------------------------------------------
 -- diplomacy: a country's relations, the pacts, rivals and federations are the script layer's own
--- (simscript/handlers/diplomacy.lua over engine.diplomacy); only the envoys are here
+-- (sim/src/script/handlers/diplomacy.rs over engine.diplomacy); only the envoys are here
 
 script.relation = require("engine.diplomacy").relation
 

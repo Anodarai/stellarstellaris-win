@@ -78,20 +78,39 @@ local function templates(economy, folder, name, key)
 end
 units.templates = templates
 
--- the colonies: colony id -> { planet, owner }, from the planets' `colony` field
+-- the colonies: { colony, planet, owner, obj }, from the planets' `colony` field; then 4.6's
+-- colonies carried by a ship (arks: `carrier = { type = ship }`), with no planet (planet nil, ship
+-- the carrier, owner the ship's fleet's)
 local function colonies()
-    local out = {}
+    local out, seen = {}, {}
     for _, pid in ipairs(world.all("planet")) do
         slice.tick("economy/units.lua:83")
         local p = world.object("planet", pid)
         local c = world.field(p, "colony")
         if c ~= nil then
             out[#out + 1] = { colony = tonumber(c), planet = pid, owner = tonumber(world.field(p, "owner")), obj = p }
+            seen[tonumber(c)] = true
+        end
+    end
+    for _, cid in ipairs(world.all("colony")) do
+        if not seen[cid] then
+            local kind, id = world.colony_carrier(cid)
+            if kind == "ship" then
+                out[#out + 1] = { colony = cid, ship = id, owner = world.colony_owner(cid) }
+            end
         end
     end
     return out
 end
 units.colonies = colonies
+
+-- the scope a colony's units are evaluated in: its planet, or the colony itself when a ship
+-- carries it (the job and building tables' scope is the colony in 4.6)
+local function colony_ctx(economy, col, file)
+    if col.planet then return economy.ctx("planet", col.planet, file) end
+    return economy.ctx("colony", col.colony, file)
+end
+units.colony_ctx = colony_ctx
 
 local missing = {}
 units.missing = missing
@@ -137,7 +156,7 @@ kind("jobs", function(economy)
                 local list, d = templates(economy, "common/pop_jobs", type)
                 if d == nil then miss("pop_job " .. tostring(type)) end
                 for _, t in ipairs(list) do
-                    economy.unit(col.owner, t, s, M, economy.ctx("planet", col.planet, d.file), "job " .. type .. " #" .. jid)
+                    economy.unit(col.owner, t, s, M, colony_ctx(economy, col, d.file), "job " .. type .. " #" .. jid)
                 end
                 -- the automated part of the workforce: the job's pop category's automation_resources
                 local auto = num(world.field(job, "automated_workforce"))
@@ -145,7 +164,7 @@ kind("jobs", function(economy)
                 if auto > 0 and pcat then
                     local alist, ad = templates(economy, "common/pop_categories", pcat, "automation_resources")
                     for _, t in ipairs(alist) do
-                        economy.unit(col.owner, t, auto / economy.POP_BULK, M, economy.ctx("planet", col.planet, ad.file),
+                        economy.unit(col.owner, t, auto / economy.POP_BULK, M, colony_ctx(economy, col, ad.file),
                             "automation " .. type .. " #" .. jid)
                     end
                 end
@@ -168,7 +187,7 @@ kind("buildings", function(economy)
             local list, d = templates(economy, "common/buildings", type)
             if d == nil then miss("building " .. tostring(type)) end
             for _, t in ipairs(list) do
-                economy.unit(col.owner, t, 1, M, economy.ctx("planet", col.planet, d.file), "building " .. type .. " #" .. bid)
+                economy.unit(col.owner, t, 1, M, colony_ctx(economy, col, d.file), "building " .. type .. " #" .. bid)
             end
         end
     end
@@ -187,7 +206,7 @@ kind("districts", function(economy)
                 local list, d = templates(economy, "common/districts", type)
                 if d == nil then miss("district " .. tostring(type)) end
                 for _, t in ipairs(list) do
-                    economy.unit(col.owner, t, level, M, economy.ctx("planet", col.planet, d.file), "district " .. type .. " #" .. did)
+                    economy.unit(col.owner, t, level, M, colony_ctx(economy, col, d.file), "district " .. type .. " #" .. did)
                 end
             end
             for _, zid in ipairs(world.district_zones(dd)) do
@@ -197,7 +216,7 @@ kind("districts", function(economy)
                     local list, d = templates(economy, "common/zones", ztype)
                     if d == nil then miss("zone " .. tostring(ztype)) end
                     for _, t in ipairs(list) do
-                        economy.unit(col.owner, t, 1, M, economy.ctx("planet", col.planet, d.file), "zone " .. ztype .. " #" .. zid)
+                        economy.unit(col.owner, t, 1, M, colony_ctx(economy, col, d.file), "zone " .. ztype .. " #" .. zid)
                     end
                 end
             end

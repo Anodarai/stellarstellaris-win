@@ -5,7 +5,7 @@ where the save keeps what it reads (`sim/lua/engine/script/runtime.lua` reads it
 the triggers, links, lists and value forms a 180-day run from `autosave_2210.01.01` reached
 without an implementation ("not implemented, hit while running", "reads the save does not answer
 yet"), and went on with the most used ones in vanilla that are neither diplomacy (war, peace,
-rivals, pacts, hostility, opinion, access, espionage and intel: `simscript/handlers/diplomacy.lua`)
+rivals, pacts, hostility, opinion, access, espionage and intel: `sim/src/script/handlers/diplomacy.rs`)
 nor effects (`simscript/handlers/creation.lua`).
 
 Reverse engineered from the GOG 4.5.2 build and its PDB on hippo (`/root/fnm_tmp`: `annotate.py`,

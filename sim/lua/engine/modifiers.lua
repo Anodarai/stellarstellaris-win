@@ -720,8 +720,7 @@ function S:ref_node(ref)
         if ref.scope == "planet" or ref.scope == "colony" then
             return "Colony", colony
         elseif ref.scope == "owner" then
-            local planet = self.planet_of_colony[colony]
-            return "Country", planet and w.field(w.object("planet", planet), "owner")
+            return "Country", self:colony_owner(colony)
         end
     elseif ref.scope == "colony" and ref.kind == "planet" then
         return "Colony", w.field(w.object("planet", ref.id), "colony")
@@ -1543,6 +1542,15 @@ local function months_since(w, date)
     return (tonumber(ny) - tonumber(y)) * 12 + tonumber(nm) - tonumber(m)
 end
 
+-- a colony's owner: its planet's `owner`, or for a colony carried by a ship (4.6 arks) the ship's
+-- fleet's owner (world.colony_owner)
+function S:colony_owner(id)
+    local w = self.world
+    local planet = id and self.planet_of_colony[id]
+    if planet then return w.field(w.object("planet", planet), "owner") end
+    return id and w.colony_owner and w.colony_owner(id) or nil
+end
+
 -- is_new_colony (common/game_rules): under 180 months old, under 1000 pops, not being colonized,
 -- not a primitive's
 function S:new_colony(id)
@@ -1675,7 +1683,7 @@ function S:colony(id)
         return parts
     end
     local planet = self.planet_of_colony[id]
-    local owner = planet and w.field(w.object("planet", planet), "owner")
+    local owner = self:colony_owner(id)
     local oc = type(owner) == "number" and w.object("country", owner)
     local gestalt = false
     local ethos = oc and w.field(oc, "ethos")
@@ -1970,8 +1978,7 @@ function S:pop_group(id)
         -- group's scope, triggered_species_modifier in the species' with the owner as from
         -- (trait_psionic's pop_happiness for a country that is not gestalt)
         local colony = w.field(g, "planet")
-        local planet = type(colony) == "number" and self.planet_of_colony[colony]
-        local owner = planet and tonumber(w.field(w.object("planet", planet), "owner"))
+        local owner = type(colony) == "number" and tonumber(self:colony_owner(colony)) or nil
         for _, trait in ipairs(names) do
             self:triggered(parts, "trait:" .. trait, "common/traits", trait, "triggered_pop_group_modifier", "pop_group", id)
             if owner then
@@ -1990,7 +1997,7 @@ function S:pop_group(id)
     -- or default rights
     local colony = w.field(g, "planet")
     local planet = type(colony) == "number" and self.planet_of_colony[colony]
-    local owner = planet and w.field(w.object("planet", planet), "owner")
+    local owner = type(colony) == "number" and self:colony_owner(colony) or nil
     local oc = type(owner) == "number" and w.object("country", owner)
     local otype = oc and unq(w.field(oc, "type"))
     local td = otype and self.defs.get("common/country_types", otype)

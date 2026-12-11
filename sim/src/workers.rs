@@ -43,6 +43,7 @@ fn worker_main(
 ) {
     let setup = || -> mlua::Result<(mlua::Lua, mlua::Table)> {
         let lua = crate::runtime::new_lua()?;
+        lua.set_app_data(crate::script::StoreAt::Worker(store.clone()));
         let rust: mlua::Table = lua.globals().get("RUST")?;
         let h = header;
         rust.set("store", lua.create_function(move |_, ()| Ok(mlua::LightUserData(h.0 as *mut std::ffi::c_void)))?)?;
@@ -143,11 +144,13 @@ impl Pool {
         for i in 0..n {
             let (tx, rx) = channel();
             let d = done_tx.clone();
-            let s = store.clone();
             let handle = std::thread::Builder::new()
                 .name(format!("lua-worker-{i}"))
                 .stack_size(16 << 20)
-                .spawn(move || worker_main(i, n, header, s, rx, d))
+                .spawn({
+                    let store = store.clone();
+                    move || worker_main(i, n, header, store, rx, d)
+                })
                 .map_err(|e| e.to_string())?;
             workers.push(Worker { tx, handle: Some(handle) });
         }
