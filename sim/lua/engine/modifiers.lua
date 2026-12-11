@@ -25,7 +25,8 @@
 --     part), the designation, the buildings (one part, their triggered blocks another), the
 --     districts (one part, x level), the zones (one part; triggered_district_planet_modifier x the
 --     district's level), the worked jobs (one part, x (workforce + bonus) / 100), the governor
---     (skill_<class>_planet_governor x skill; half the sector's when the colony has none).
+--     (S:colony_parts: skill_<class>_colony_governor x skill, or the sector governor's
+--     skill_<class>_sector_governor when the colony has none; 4.5: _planet_governor, half).
 --   Colony: the status statics (stability, amenities, housing, employment) x how far past their
 --     threshold (S:colony).
 --   PopGroup: pop category, the species' traits (one part, then each trait's triggered blocks),
@@ -1371,6 +1372,135 @@ end
 
 -- planet --------------------------------------------------------------------------------------
 
+-- the parts a colony gives the node that carries it: its designation, buildings, districts and
+-- zones, worked jobs and governor. For a planet's colony they are the planet node's (scope the
+-- planet); a colony carried by a ship (4.6 arks) has no planet node, so they are its colony node's
+-- (scope the colony). system: the carrier's system, for the sector governor.
+-- the country's bonus levels for a leader class: leader_skill_add and <class>_skill_add
+-- (scientist_skill_add, ...), whole levels, from its own parts
+function S:class_skill_add(country, class)
+    if type(country) ~= "number" or not class then
+        return 0
+    end
+    local key = "skill_add|" .. country .. "|" .. class
+    local v = self.cache[key]
+    if v == nil then
+        local total, t = 0, class .. "_skill_add"
+        for _, part in ipairs(self:parts("Country", country) or {}) do
+            total = total + scale((part.values[t] or 0) + (part.values.leader_skill_add or 0), part.mult)
+        end
+        v = math.floor(total / 100000)
+        self.cache[key] = v
+    end
+    return v
+end
+
+function S:colony_parts(parts, col, cid, kind, sid, system)
+    local w = self.world
+    local add = parts.add
+    local des = unq(w.field(col, "final_designation")) or unq(w.field(col, "designation"))
+    if des then
+        add("designation:" .. des, self:def_values("common/colony_types", des, "planet_modifier"))
+        self:triggered(parts, "designation:" .. des, "common/colony_types", des, "triggered_planet_modifier", kind, sid)
+    end
+    -- a definition's planet_modifier and active triggered_planet_modifiers times a count, and
+    -- its triggered_district_planet_modifiers times the district's level
+    local function planet_mods(sum, folder, ty, count, level)
+        sum_into(sum, self:def_values(folder, ty, "planet_modifier"), count * 100000)
+        for _, b in ipairs(self:active(folder, ty, "triggered_planet_modifier", kind, sid)) do
+            sum_into(sum, b.values, b.mult * count)
+        end
+        for _, b in ipairs(self:active(folder, ty, "triggered_district_planet_modifier", kind, sid)) do
+            sum_into(sum, b.values, b.mult * level)
+        end
+    end
+    -- the buildings, summed: their planet modifiers in one part, their triggered ones in another
+    local bsum, btsum = {}, {}
+    for _, bid in ipairs(list_of(w, col, "buildings_cache")) do
+        local o = w.object("buildings", tonumber(bid))
+        local ty = o and unq(w.field(o, "type"))
+        if ty then
+            sum_into(bsum, self:def_values("common/buildings", ty, "planet_modifier"))
+            for _, b in ipairs(self:active("common/buildings", ty, "triggered_planet_modifier", kind, sid)) do
+                sum_into(btsum, b.values, b.mult)
+            end
+        end
+    end
+    add("buildings", bsum)
+    add("buildings#triggered", btsum)
+    -- the districts, summed (times their level), and their zones (times the district's level)
+    local dsum, zsum = {}, {}
+    for _, did in ipairs(list_of(w, col, "districts")) do
+        local o = w.object("districts", tonumber(did))
+        local ty = o and unq(w.field(o, "type"))
+        if ty then
+            local level = w.field(o, "level")
+            level = type(level) == "number" and level or 1
+            planet_mods(dsum, "common/districts", ty, level, level)
+            -- (4.6: through the district's zone_slots; world.district_zones)
+            for _, zid in ipairs(w.district_zones and w.district_zones(o) or list_of(w, o, "zones")) do
+                local z = w.object("zones", tonumber(zid))
+                local zt = z and unq(w.field(z, "type"))
+                if zt then
+                    planet_mods(zsum, "common/zones", zt, 1, level)
+                end
+            end
+        end
+    end
+    add("districts", dsum)
+    add("zones", zsum)
+    -- the jobs: each worked job's planet modifiers times its workforce (with the bonus) / 100
+    local jsum = {}
+    for _, jid in ipairs(list_of(w, col, "pop_jobs")) do
+        local o = w.object("pop_jobs", tonumber(jid))
+        local ty = o and unq(w.field(o, "type"))
+        local wf, bonus = w.field(o, "workforce"), w.field(o, "bonus_workforce")
+        if ty and type(wf) == "number" and wf > 0 then
+            local amount = fixed((wf + (type(bonus) == "number" and bonus or 0)) / 100)
+            sum_into(jsum, self:def_values("common/pop_jobs", ty, "planet_modifier"), amount)
+            for _, b in ipairs(self:active("common/pop_jobs", ty, "triggered_planet_modifier", kind, sid)) do
+                sum_into(jsum, b.values, scale(b.mult, amount))
+            end
+        end
+    end
+    add("jobs", jsum)
+    -- the governor. 4.6 (common/leader_classes/00_README.txt): its own governor's
+    -- skill_<class>_colony_governor times its skill; a colony without one has
+    -- skill_<class>_sector_governor of its sector's governor (the governor of the sector's local
+    -- capital) times that one's skill. 4.5: skill_<class>_planet_governor, half of it for the
+    -- sector's. (The 4.6 names are used when the game's files define them.)
+    local gov = w.field(col, "governor")
+    local own = type(gov) == "number"
+    if not own then
+        local sector = system and self.sector_of_system[system]
+        local cap = sector and w.field(w.object("sectors", sector), "local_capital")
+        local cc = type(cap) == "number" and w.object("colony", cap)
+        gov = cc and w.field(cc, "governor")
+    end
+    local l = type(gov) == "number" and self.leaders[gov]
+    if l and l.class then
+        local v46 = self:static("skill_" .. l.class .. "_colony_governor") ~= nil
+        if v46 then
+            -- (the effective skill: the leader's level, its bonus levels and the owner's
+            -- <class>_skill_add)
+            local name = "skill_" .. l.class .. (own and "_colony_governor" or "_sector_governor")
+            add("governor", self:static(name), (l.level + self:class_skill_add(self:colony_owner(cid), l.class)) * 100000)
+        else
+            add("governor", self:static("skill_" .. l.class .. "_planet_governor"), l.level * (own and 100000 or 50000))
+        end
+    end
+    -- its own governor's skill statics and traits' planet_modifier blocks (triggered ones:
+    -- this = the leader, from = the planet; common/traits/000_documentation_leader_traits.txt)
+    if l and own then
+        self:skill_statics(parts, gov)
+        for _, t in ipairs(l.traits) do
+            add("governor:" .. t, self:def_values("common/traits", t, "planet_modifier"))
+            self:triggered(parts, "governor:" .. t, "common/traits", t, "triggered_planet_modifier", "leader", gov,
+                { kind, sid })
+        end
+    end
+end
+
 function S:planet(id)
     local w = self.world
     local p = w.object("planet", id)
@@ -1426,98 +1556,8 @@ function S:planet(id)
     local colony = w.field(p, "colony")
     local col = type(colony) == "number" and w.object("colony", colony)
     if col then
-        local des = unq(w.field(col, "final_designation")) or unq(w.field(col, "designation"))
-        if des then
-            add("designation:" .. des, self:def_values("common/colony_types", des, "planet_modifier"))
-            self:triggered(parts, "designation:" .. des, "common/colony_types", des, "triggered_planet_modifier", "planet", id)
-        end
-        -- a definition's planet_modifier and active triggered_planet_modifiers times a count, and
-        -- its triggered_district_planet_modifiers times the district's level
-        local function planet_mods(sum, folder, ty, count, level)
-            sum_into(sum, self:def_values(folder, ty, "planet_modifier"), count * 100000)
-            for _, b in ipairs(self:active(folder, ty, "triggered_planet_modifier", "planet", id)) do
-                sum_into(sum, b.values, b.mult * count)
-            end
-            for _, b in ipairs(self:active(folder, ty, "triggered_district_planet_modifier", "planet", id)) do
-                sum_into(sum, b.values, b.mult * level)
-            end
-        end
-        -- the buildings, summed: their planet modifiers in one part, their triggered ones in another
-        local bsum, btsum = {}, {}
-        for _, bid in ipairs(list_of(w, col, "buildings_cache")) do
-            local o = w.object("buildings", tonumber(bid))
-            local ty = o and unq(w.field(o, "type"))
-            if ty then
-                sum_into(bsum, self:def_values("common/buildings", ty, "planet_modifier"))
-                for _, b in ipairs(self:active("common/buildings", ty, "triggered_planet_modifier", "planet", id)) do
-                    sum_into(btsum, b.values, b.mult)
-                end
-            end
-        end
-        add("buildings", bsum)
-        add("buildings#triggered", btsum)
-        -- the districts, summed (times their level), and their zones (times the district's level)
-        local dsum, zsum = {}, {}
-        for _, did in ipairs(list_of(w, col, "districts")) do
-            local o = w.object("districts", tonumber(did))
-            local ty = o and unq(w.field(o, "type"))
-            if ty then
-                local level = w.field(o, "level")
-                level = type(level) == "number" and level or 1
-                planet_mods(dsum, "common/districts", ty, level, level)
-                -- (4.6: through the district's zone_slots; world.district_zones)
-                for _, zid in ipairs(w.district_zones and w.district_zones(o) or list_of(w, o, "zones")) do
-                    local z = w.object("zones", tonumber(zid))
-                    local zt = z and unq(w.field(z, "type"))
-                    if zt then
-                        planet_mods(zsum, "common/zones", zt, 1, level)
-                    end
-                end
-            end
-        end
-        add("districts", dsum)
-        add("zones", zsum)
-        -- the jobs: each worked job's planet modifiers times its workforce (with the bonus) / 100
-        local jsum = {}
-        for _, jid in ipairs(list_of(w, col, "pop_jobs")) do
-            local o = w.object("pop_jobs", tonumber(jid))
-            local ty = o and unq(w.field(o, "type"))
-            local wf, bonus = w.field(o, "workforce"), w.field(o, "bonus_workforce")
-            if ty and type(wf) == "number" and wf > 0 then
-                local amount = fixed((wf + (type(bonus) == "number" and bonus or 0)) / 100)
-                sum_into(jsum, self:def_values("common/pop_jobs", ty, "planet_modifier"), amount)
-                for _, b in ipairs(self:active("common/pop_jobs", ty, "triggered_planet_modifier", "planet", id)) do
-                    sum_into(jsum, b.values, scale(b.mult, amount))
-                end
-            end
-        end
-        add("jobs", jsum)
-        -- the governor: skill_<class>_planet_governor times its skill; a colony without a
-        -- governor of its own has half of its sector's (the governor of the sector's local capital)
-        local gov = w.field(col, "governor")
-        local share = 100000
-        if type(gov) ~= "number" then
-            share = 50000
-            local coord = w.field(p, "coordinate")
-            local sector = type(coord) == "table" and self.sector_of_system[w.field(coord, "origin")]
-            local cap = sector and w.field(w.object("sectors", sector), "local_capital")
-            local cc = type(cap) == "number" and w.object("colony", cap)
-            gov = cc and w.field(cc, "governor")
-        end
-        local l = type(gov) == "number" and self.leaders[gov]
-        if l and l.class then
-            add("governor", self:static("skill_" .. l.class .. "_planet_governor"), l.level * share)
-        end
-        -- its own governor's skill statics and traits' planet_modifier blocks (triggered ones:
-        -- this = the leader, from = the planet; common/traits/000_documentation_leader_traits.txt)
-        if l and share == 100000 then
-            self:skill_statics(parts, gov)
-            for _, t in ipairs(l.traits) do
-                add("governor:" .. t, self:def_values("common/traits", t, "planet_modifier"))
-                self:triggered(parts, "governor:" .. t, "common/traits", t, "triggered_planet_modifier", "leader", gov,
-                    { "planet", id })
-            end
-        end
+        local coord = w.field(p, "coordinate")
+        self:colony_parts(parts, col, colony, "planet", id, type(coord) == "table" and tonumber(w.field(coord, "origin")) or nil)
     end
     -- the traits' background_planet_modifier blocks of the leaders from this planet
     for _, lid in ipairs(self.from_planet[id] or {}) do
@@ -1685,6 +1725,11 @@ function S:colony(id)
     local planet = self.planet_of_colony[id]
     local owner = self:colony_owner(id)
     local oc = type(owner) == "number" and w.object("country", owner)
+    -- a colony carried by a ship (4.6 arks): no planet node, so what a planet's colony gives the
+    -- planet node is here (designation, buildings, districts, zones, jobs, governor)
+    if planet == nil then
+        self:colony_parts(parts, col, id, "colony", id, w.colony_system and w.colony_system(id))
+    end
     local gestalt = false
     local ethos = oc and w.field(oc, "ethos")
     for _, e in ipairs(type(ethos) == "table" and list_of(w, ethos, "ethics") or {}) do
@@ -2316,7 +2361,8 @@ function S:class_skill(parts, id)
 end
 
 -- a leader's skill statics times its level: its class's (S:class_skill), and
--- skill_<class>_background_planet_governor when the planet it governs is its background planet
+-- skill_<class>_background_colony_governor (4.5: _background_planet_governor) when the planet it
+-- governs is its background planet
 -- (neither counts as equal: a leader with no background planet that governs nothing has it)
 function S:skill_statics(parts, id)
     local w = self.world
@@ -2326,7 +2372,11 @@ function S:skill_statics(parts, id)
     local bg = w.field(w.object("leader", id), "background_planet")
     local bg_planet = type(bg) == "table" and tonumber(w.field(bg, "reference")) or 4294967295
     if (self.governed[id] or 4294967295) == bg_planet then
-        local name = "skill_" .. tostring(l.class) .. "_background_planet_governor"
+        -- (4.6: _background_colony_governor; 4.5: _background_planet_governor)
+        local name = "skill_" .. tostring(l.class) .. "_background_colony_governor"
+        if self:static(name) == nil then
+            name = "skill_" .. tostring(l.class) .. "_background_planet_governor"
+        end
         parts.add("skill:" .. name, self:static(name), level)
     end
 end
@@ -2423,7 +2473,11 @@ function S:starbase_node(category, id)
         for _, gov in ipairs(self.governors_of_system[self.system_of_starbase[id]] or {}) do
             local l = self.leaders[gov]
             if l then
-                local name = "skill_" .. tostring(l.class) .. "_planet_governor"
+                -- (4.6: _colony_governor; 4.5: _planet_governor)
+                local name = "skill_" .. tostring(l.class) .. "_colony_governor"
+                if self:static(name) == nil then
+                    name = "skill_" .. tostring(l.class) .. "_planet_governor"
+                end
                 parts.add("governor:" .. name, self:static(name), l.level * 100000)
                 self:skill_statics(parts, gov)
             end

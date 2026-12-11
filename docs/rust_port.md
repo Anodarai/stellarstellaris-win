@@ -648,9 +648,22 @@ field with a later save of the same game.
     `planet_jobs_produces_mult` as country 0 (0.30 where the save implies 0.396). Stability and
     amenities of an ark colony come from the save's fields (the graph's colony node is keyed by
     planet).
+- **4.6's governors** (`engine/modifiers.lua`, `S:colony_parts`):
+  - **Names:** 4.6 renamed the governor statics (`common/leader_classes/00_README.txt`): a colony's
+    own governor gives `skill_<class>_colony_governor`, a colony without one its sector governor's
+    `skill_<class>_sector_governor` (a static of its own, not half), a governor of its background
+    colony `skill_<class>_background_colony_governor`; all times the effective skill (level, bonus
+    levels, the owner's `leader_skill_add` and `<class>_skill_add`). We still asked for 4.5's
+    `_planet_governor`, which 4.6 does not define, so no colony had a governor bonus. The 4.5 names
+    stay as the fallback when the files do not define the 4.6 ones.
+  - **Arks:** a colony's designation, buildings, districts, zones, jobs and governor parts were in
+    the planet node only; a ship-carried colony now has them in its colony node.
+  - **Result:** at load 68.9% (from 68.0%), the ark countries 139 of 229 (from 125). 180 days:
+    37,528 fields differ (from 37,670).
 - **Open in the budget at load** (`economy.check()` on the 2200.07 save, inside `run.exe` with
-  `STELLAR_LUA`: 68.0% of 2,806 entries within 0.1%):
-  - every job of country 0 and of the ark colonies is 4.2-7% low; the colony's `planet_jobs_produces_mult` is 0.3947, and
+  `STELLAR_LUA`: 68.9% of 2,806 entries within 0.1%):
+  - every job of country 0 and of the ark colonies is still about 5% low after the governor fix
+    (the governors are level 1 in 2200, worth +0.02 each); the colony's `planet_jobs_produces_mult` is 0.3947, and
     about +0.087 is missing from a source not found without a modifier capture;
   - the fallen empires' automated drone jobs produce 1.5-1.6x the game's;
   - ship upkeep is 1.28x the game's for country 33 and 0.76x for the marauders;
