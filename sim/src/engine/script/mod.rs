@@ -19,15 +19,11 @@ pub mod objects_starbase;
 pub mod runtime;
 pub mod scope_random;
 
-
 use mlua::{Lua, MultiValue, Table};
 
 /// Registers the modules in `package.preload` of `lua`. `src` gives the store world, or `None` in
 /// the table world (`STELLAR_WORLD=table`); it is asked on every call that reads a store block.
 pub fn install(lua: &Lua, src: lw::WorldSrc) -> mlua::Result<()> {
-    if std::env::var("STELLAR_RUST").as_deref() == Ok("none") || std::env::var_os("STELLAR_ESCRIPT_LUA").is_some() {
-        return Ok(()); // TEMP: same-commit parity against the Lua
-    }
     let lw = lw::Lw::new(lua, src)?;
     let preload: Table = lua.globals().get::<Table>("package")?.get("preload")?;
     preload.set("engine.script.scope_random", lua.create_function(|lua, _: MultiValue| scope_random::module(lua))?)?;

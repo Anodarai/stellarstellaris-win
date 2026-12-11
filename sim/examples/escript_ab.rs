@@ -1,8 +1,9 @@
 //! An A/B check for `engine.script`'s appliers that no run reaches: a save loaded, a Lua chunk run
 //! on the loaded world (it calls `engine.systems.effects.<name>` with chosen arguments and returns
-//! a text: what each call gave), then the world written back. Run it once with the Lua modules
-//! (`STELLAR_ESCRIPT_LUA=1`, at a commit that still has them) and once without, and compare the
-//! two outputs and saves.
+//! a text: what each call gave), then the world written back. The port compared the Lua modules
+//! with the Rust ones this way: at a05a230, the last commit with the Lua, `STELLAR_ESCRIPT_LUA=1`
+//! loads the Lua; run once with it and once without, and compare the two outputs and saves. The
+//! chunks used are `sim/tools/escript_ab/*.lua`.
 //!
 //!   sim\cargo_msvc.cmd run --release --example escript_ab -- <save.sav> <chunk.lua> <out-prefix>
 //!
