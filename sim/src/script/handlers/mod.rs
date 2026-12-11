@@ -8,6 +8,7 @@
 //! script.core or without it.
 
 pub mod diplomacy;
+pub mod events;
 pub mod planet;
 pub mod runtime;
 pub mod starbase;
@@ -155,6 +156,7 @@ pub const AREAS: &[(&str, fn(&mut Builder))] = &[
     ("fleet_actions", fleet::register_actions),
     ("fleet", fleet::register),
     ("starbase", starbase::register),
+    ("events", events::register),
 ];
 
 /// What script.core itself installs (the areas in [`AREAS`] install themselves).
