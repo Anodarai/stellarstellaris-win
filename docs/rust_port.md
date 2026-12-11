@@ -133,6 +133,10 @@ Wave 3 left `engine/script` and the runtime, starbase, planet, fleet and diploma
 (merged at `86ad2d5`; 180-day diff unchanged at 37,670 fields). Wave 4 ports the rest of
 `sim/lua/simscript/handlers/`, so that the script core can become the default in wave 5.
 
+**Paused on 2026-12-11 by the user** after #1 and #2 (merged at `03ed2d8`): the port had brought no
+measurable speed gain, and parity work goes on in whichever language the code lives in. Start #3
+onwards only when the user asks.
+
 **At most two sessions at a time**, started in this order; the next one starts when one is merged:
 
 | # | Session | Files | Lines | Notes |
