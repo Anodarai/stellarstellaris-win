@@ -127,6 +127,44 @@ standing alone is therefore impossible. The port goes **phase by phase over a sh
 - **R windows:** about 60 windows, mostly as triples: `*_data.lua` reads the world, `*_commands.lua` sends commands, and a view. The Rust renderer (`sim/render/src/*.rs`) calls about 40 Lua modules through `mlua` `require`. Port each window's data and commands next to its `.rs` file once the engine modules it reads are Rust or reachable through the world API.
 - **R leaves** (`gfx`, `gui`, `models`, `particles`, `portraits`, `texture_set`, `names`, `loctext`, `fonts`, `newgame_dlc`): they parse game files through `stellar.script.source`, so they need X2.
 
+### Wave 4: the remaining handler areas (planned 2026-12-11)
+
+Wave 3 left `engine/script` and the runtime, starbase, planet, fleet and diplomacy areas in Rust
+(merged at `86ad2d5`; 180-day diff unchanged at 37,670 fields). Wave 4 ports the rest of
+`sim/lua/simscript/handlers/`, so that the script core can become the default in wave 5.
+
+**At most two sessions at a time**, started in this order; the next one starts when one is merged:
+
+| # | Session | Files | Lines | Notes |
+|---|---|---|---|---|
+| 1 | empire A | `empire`, `empire_triggers`, `empire_council` | 1.9k | |
+| 2 | events | `events`, `events_create`, `events_effects` | 2.5k | event firing and delayed events: keep the draw order |
+| 3 | empire B | `empire_effects`, `empire_species`, `empire_leaders`, `empire_pops` | 3.7k | calls ethics, newgame, pops, species_mod (still Lua) |
+| 4 | general | `general`, `general_systems` | 2.3k | |
+| 5 | objects + creation | `objects*` (5 files), `creation` | 1.8k | also fix `resolve.rs`'s `raw_get` of `ctx.created` (misses the `last_created_*` fallback) |
+| 6 | research + economy | `research`, `economy` | 2.3k | |
+| 7 | planet and runtime_hot | `planet*` to `AREAS` (delete the Lua), `runtime_hot`'s ten keywords | 3.3k | the engine/script readers they waited on are Rust now |
+
+`ideology` is the user's own work on `script-coverage-46`: not in wave 4.
+
+**Every session:**
+- Branch from `rust-port`; commit on its own branch; don't push or merge (the coordinator merges).
+- Install through `handlers::AREAS` (`package.preload`, in `handlers/init.lua`'s order), not
+  `handlers::all()`, and delete the area's Lua. Use the shared helpers (`Sx::world`, `Sx::module`,
+  `Sx::prev`, `Sx::lua_fn`, `Builder::value`, `Builder::trigger_value`, `ctx_opt`); don't add copies.
+- A store block is `Value::Other` in Rust, though Lua's `type` calls it a table.
+- Keep a keyword in Lua when its Rust version must call back into Lua readers and is slower (the
+  `runtime_hot.lua` pattern), and say so in the status row.
+- Gates: 40 days against the Lua goldens on both saves, with `--base script.core` and `--base none`;
+  a probe that calls every registration on sampled objects, Lua build against Rust build (the 40
+  days reach only a few keywords; see the wave-3 notes' `handler-probe`); the sim tests; 180-day
+  timing, alternating, on a quiet machine.
+- Lua bugs are kept for parity and listed as follow-ups.
+
+**Wave 5 (after wave 4):** `script.core` out of `OPT_IN` once it is no slower, then `eval.lua`,
+`compile.lua`, `events.lua`, `db` and `host` deleted; the E engine modules, leaves first (defs,
+draws, leaders, traditions, situations, market).
+
 ## 5. Porting guide
 
 How to move one phase, engine function or handler from Lua to Rust. The worked example is
