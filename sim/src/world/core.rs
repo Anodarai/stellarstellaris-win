@@ -273,6 +273,8 @@ impl World {
         let rec = self.raw.block(b.0);
         let ix = if rec.index != 0 {
             rec.index
+        } else if !self.serial.get() {
+            return self.scan(b, k);
         } else {
             match self.build_index(b) {
                 Ok(ix) => ix,

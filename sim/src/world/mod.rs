@@ -157,6 +157,9 @@ pub struct World {
     /// the Lua state, for the registry's writers and the write marks ([`objects`])
     lua: Option<mlua::WeakLua>,
     objects: RefCell<objects::Cache>,
+    /// whether a read may build a block's missing key index (`core.lua`'s `S.serial`: the main
+    /// thread; a worker's world scans instead, since other threads read the blocks it would index)
+    pub serial: std::cell::Cell<bool>,
 }
 
 impl World {
@@ -170,6 +173,7 @@ impl World {
             stale: RefCell::new(HashMap::new()),
             lua,
             objects: RefCell::new(objects::Cache::default()),
+            serial: std::cell::Cell::new(true),
         })
     }
 

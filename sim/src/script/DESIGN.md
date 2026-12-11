@@ -181,12 +181,16 @@ goes in `sx` (one session adds it, says so in the status table).
 
 ## 8. engine/script
 
-`engine/script` (6.8k: `creation`, `objects*`, `runtime`, `event_save`, `scope_random`) is called
-by almost every handler area, and itself calls the engine modules that create things (fleets,
-pops, leaders, colonies, starbases). It is not needed by the core: the core only reaches it
-through Lua handlers (the fallback). It goes **first in wave 3, as its own session**, with
-`scope_random.lua` (76 lines, the scope random) ported early by the core if the event driver needs
-it in Rust. Until then a Rust handler calls it through `sx.lua()`.
+`engine/script` (6.8k lines of Lua: `creation`, `objects*`, `runtime`, `event_save`,
+`scope_random`) is Rust since 2026-12-11 (`sim/src/engine/script`, docs/rust_port.md section 6);
+the Lua is deleted. The modules are served through `package.preload` under their old names, keep
+their exported functions and module fields (`stats`, `errors`, `defer`, `modifiers_changed`, ...
+stay Lua tables that other Lua reads and writes), and register the same appliers in
+`engine.systems.effects`. They are not part of `script.core`: the core and the Lua handlers both
+call them as before (from Rust, through `sx.lua()` and the module's functions). Reads of store
+blocks are Rust (`lw.rs`); every write goes through `engine.world`'s Lua writers, so the store and
+the table world behave as they did, store-world quirks included (see the bugs kept in the status
+row).
 
 ## 9. Cost
 
