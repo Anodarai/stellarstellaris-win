@@ -12,6 +12,8 @@
 --   objects    effects that make the game's objects (districts, buildings, pops, fleets, ships,
 --              leaders, countries, species, galaxy objects): a new game's start script
 --   fleet_actions  queue_actions, clear_fleet_actions, auto_move_to_planet, remove_auto_move_target
+--   ideology   4.6's ideologies: the scope, its links, iterators, triggers and effects
+--   additions_46  the other keywords 4.6 added (leaders in training, councils, factions, ...)
 
 -- every area, the script coverage packages included (docs/script_coverage.md): a module that does not
 -- exist yet is skipped, so a package adds its own handlers/<area>.lua and never edits this list
@@ -29,6 +31,8 @@ local AREAS = {
     "events",
     "research",
     "economy",
+    "ideology",
+    "additions_46",
 }
 
 return function(eval)
